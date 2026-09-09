@@ -3,6 +3,7 @@ node_modules
 dist
 .env
 *.log
+*.tsbuildinfo
 .DS_Store
 server/drizzle
 mobile/.expo
