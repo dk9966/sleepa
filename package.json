@@ -1,0 +1,13 @@
+{
+  "name": "sleepa",
+  "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "scripts": {
+    "setup": "pnpm install && node ./scripts/setup.mjs",
+    "dev": "pnpm -r --parallel dev",
+    "phone": "node ./scripts/phone.mjs",
+    "phone:build": "node ./scripts/phone.mjs --build",
+    "db:up": "docker compose up -d",
+    "test": "pnpm --filter server test"
+  }
+}

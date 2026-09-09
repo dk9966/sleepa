@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "Sleepa",
+    "slug": "sleepa",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "sleepa",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "appleTeamId": "HZBBB7H5FW",
+      "bundleIdentifier": "app.edge.sleep",
+      "supportsTablet": false,
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Sleepa uses the camera only if you scan a card with Stripe.",
+        "NSHealthShareUsageDescription": "Sleepa reads your Apple Health sleep to score events from nights you actually slept.",
+        "NSHealthUpdateUsageDescription": "Sleepa does not write sleep to Apple Health."
+      }
+    },
+    "android": {
+      "package": "app.edge.sleep",
+      "adaptiveIcon": {
+        "backgroundColor": "#101412",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-apple-authentication",
+      "expo-web-browser",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#101412",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76
+        }
+      ],
+      [
+        "@stripe/stripe-react-native",
+        {
+          "merchantIdentifier": "merchant.app.edge.sleep",
+          "enableGooglePay": false
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Sleepa reads your Apple Health sleep to score events from nights you actually slept.",
+          "NSHealthUpdateUsageDescription": "Sleepa does not write sleep to Apple Health.",
+          "background": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

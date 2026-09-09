@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import {
+  assertDepositAmount,
+  assertTransferAmount,
+  assertWithdrawAmount,
+  MAX_DEPOSIT_CENTS,
+  MIN_CARD_TRANSFER_CENTS,
+  MIN_DEPOSIT_CENTS,
+  MIN_TRANSFER_CENTS,
+  MIN_WITHDRAW_CENTS,
+} from "./walletAmounts.js";
+import { HttpError } from "../lib/http.js";
+
+describe("wallet amounts", () => {
+  it("accepts a $10 deposit", () => {
+    expect(() => assertDepositAmount(1000)).not.toThrow();
+  });
+
+  it("rejects deposits below the floor", () => {
+    expect(() => assertDepositAmount(MIN_DEPOSIT_CENTS - 1)).toThrow(HttpError);
+  });
+
+  it("rejects deposits above the ceiling", () => {
+    expect(() => assertDepositAmount(MAX_DEPOSIT_CENTS + 1)).toThrow(HttpError);
+  });
+
+  it("requires a linked bank before cash out", () => {
+    try {
+      assertWithdrawAmount(MIN_WITHDRAW_CENTS, 5000, false);
+      throw new Error("expected throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      expect((error as HttpError).status).toBe(400);
+    }
+  });
+
+  it("rejects a cash out bigger than the balance", () => {
+    try {
+      assertWithdrawAmount(2000, 1000, true);
+      throw new Error("expected throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpError);
+      expect((error as HttpError).status).toBe(402);
+      expect((error as HttpError).extra.code).toBe("insufficient_funds");
+    }
+  });
+
+  it("accepts a $1 wallet send", () => {
+    expect(() => assertTransferAmount(MIN_TRANSFER_CENTS, "wallet")).not.toThrow();
+  });
+
+  it("rejects a wallet send under $1", () => {
+    expect(() => assertTransferAmount(MIN_TRANSFER_CENTS - 1, "wallet")).toThrow(HttpError);
+  });
+
+  it("requires $5 for a card send", () => {
+    expect(() => assertTransferAmount(MIN_TRANSFER_CENTS, "card")).toThrow(HttpError);
+    expect(() => assertTransferAmount(MIN_CARD_TRANSFER_CENTS, "card")).not.toThrow();
+  });
+});

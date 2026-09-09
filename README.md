@@ -1,0 +1,161 @@
+# Sleepa
+
+Friends join a sleep event, pay an entry fee from an in-app wallet, and try to hit Oura goals that night (or over several nights). Everyone who finishes splits the pot. Miss a night and you don’t qualify. Money is held by Stripe; cash-out is ACH to a US bank.
+
+## Run it
+
+Postgres on port 5432 (Docker Compose is included). Node 20+.
+
+```bash
+pnpm run setup
+pnpm dev
+```
+
+- Web: http://localhost:3000
+- API: http://localhost:4000
+- iPhone: plug in, unlock, same Wi‑Fi as this Mac, then `pnpm phone`
+- Simulator: `pnpm --filter mobile ios`
+
+`pnpm phone` starts Postgres, the API, and Metro, then opens Sleepa on the connected iPhone. The app uses this Mac’s current address automatically — do not put a LAN IP in `mobile/.env`. First time, or after native/plugin changes: `pnpm phone:build`.
+
+Demo login: `ana@sleepa.test` / `sleepwell`  
+House invite code: `HOUSE1`  
+Demo wallets are seeded with $100 minus the sample house event.
+
+Copy [`mobile/.env.example`](mobile/.env.example) to `mobile/.env` if you do not have one. Leave `EXPO_PUBLIC_API_URL` as localhost.
+
+## Oura
+
+Register an API app at [cloud.ouraring.com/oauth/applications](https://cloud.ouraring.com/oauth/applications). Redirect URI:
+
+```
+http://localhost:3000/api/oura/callback
+```
+
+Scopes: `email personal daily`. The iOS app opens that same server callback, then returns to `sleepa://oura/callback`.
+
+## Sign in with Apple
+
+The iOS app already talks to `POST /auth/apple`. Audience is the bundle id:
+
+```
+APPLE_CLIENT_ID=app.edge.sleep
+```
+
+That value is in the root `.env`. Restart the API after changing it.
+
+On [developer.apple.com/account](https://developer.apple.com/account) (paid team, not Personal Team):
+
+1. Certificates, Identifiers & Profiles → Identifiers → **+** → App IDs → App.
+2. Description `Sleepa`, explicit bundle id `app.edge.sleep`.
+3. Enable **Sign in with Apple** (Primary App ID) and **Apple Pay**.
+4. Register. If Xcode already created `app.edge.sleep`, open it and turn those two on.
+
+In Xcode: the iOS app target → Signing & Capabilities → Team is the **paid** Daniel Ku team (not Personal Team) → Automatically manage signing. You want Sign in with Apple and Apple Pay listed, no yellow errors.
+
+Rebuild after entitlements change (stop Metro first):
+
+```
+pnpm phone:build
+```
+
+**How to test**
+
+Use a **real Apple ID already signed into the iPhone**. Do not make a dummy or throwaway Apple ID. App Store Connect sandbox testers are for in-app purchases, not Sign in with Apple — using one would mean signing out of iCloud on your phone.
+
+1. Plug in the iPhone, unlock it, same Wi‑Fi as this Mac. Run `pnpm phone`.
+2. Unlock the iPhone, open Sleepa, go to Log in. You should see Apple’s official **Continue with Apple** button.
+3. Tap it. Confirm with Face ID or the device passcode. Do not type your Apple ID password into a password field if the sheet offers biometrics.
+4. First time: Apple may ask to share or hide your email. Either is fine. You land on Home.
+5. Optional check: a row in `auth_identities` with `provider = apple`.
+
+Name and email are only sent the **first** time. Later taps send the token only; the server keeps the same user via Apple’s subject. To retry the first-time sheet: iPhone Settings → [your name] → Sign in with Apple → Sleepa → Stop Using Apple ID.
+
+Simulator: typing the Apple ID password fails (`AKAuthenticationError -7003`). Sign into iCloud in Simulator Settings, enroll Face ID, then confirm with Matching Face. A physical iPhone is the real test.
+
+If the button is missing, the build was made without the entitlement, or you are not on iOS. If you get `Invalid Apple token`, `APPLE_CLIENT_ID` does not match `app.edge.sleep`.
+
+## Apple Health sleep
+
+The iOS app asks for **read** access to Sleep in Apple Health. Duration and bedtime come from those nights. Oura is still what supplies a sleep score.
+
+On [developer.apple.com/account](https://developer.apple.com/account), edit App ID `app.edge.sleep` and enable **HealthKit**. In Xcode: the iOS app target → Signing & Capabilities → HealthKit should appear (read, no background delivery).
+
+Rebuild after entitlements change (stop Metro first):
+
+```
+pnpm phone:build
+```
+
+**How to test**
+
+1. Physical iPhone with sleep in the Health app (Apple Watch, iPhone sleep, or a ring that writes to Apple Health). Simulator can show the permission sheet; it usually has no nights.
+2. Log in, open Home or You, tap **Allow Apple Health sleep**.
+3. iOS shows the Health access sheet. Turn **Sleep** on, then Allow.
+4. Last sleep / in bed on Home should fill in. Profile should say Apple Health sleep is on.
+
+To ask again: iPhone Settings → Health → Data Access & Devices → Sleepa → Turn Off All, then tap Allow in the app.
+
+## Payments (Stripe test mode + Apple Pay)
+
+Apple Pay goes through Stripe. Without Stripe test keys the wallet still opens; Add money stays disabled and demo users use their seeded balance.
+
+1. Create a [Stripe](https://dashboard.stripe.com/register) account and stay in **Test mode**.
+2. [API keys](https://dashboard.stripe.com/test/apikeys) → put them here:
+
+Root `.env`:
+
+```
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+```
+
+`mobile/.env`:
+
+```
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+```
+
+Restart the API after saving.
+
+3. Merchant id (must match the app): Identifiers → **+** → Merchant IDs → `merchant.app.edge.sleep`. Then edit the App ID → Apple Pay → attach that merchant id.
+
+4. Payment processing certificate (Stripe’s CSR, not Keychain):
+   - [Stripe iOS certificates](https://dashboard.stripe.com/settings/ios_certificates) → Add new application → download the CSR.
+   - Apple Developer → the merchant id → Create a **Payment Processing Certificate** → upload that CSR.
+   - Download the `.cer` and upload it back to Stripe.
+
+Do not generate your own CSR. That cert is what lets Apple encrypt the payload for Stripe.
+
+Optional, for production-like webhook coverage:
+
+```
+stripe listen --forward-to localhost:4000/wallet/stripe-webhook
+```
+
+Paste the `whsec_...` into `STRIPE_WEBHOOK_SECRET`. Local Add money also confirms the PaymentIntent from the app, so a deposit can land without `stripe listen`. Keep the listener for cash-out and as a backup.
+
+**How to test Apple Pay**
+
+Stripe test mode wants a **real card in Wallet** on a physical iPhone. It will not charge the card. Apple’s sandbox test cards often fail with Stripe.
+
+1. Plug in an iPhone, trust the computer, pick the paid team in Xcode if asked.
+2. `pnpm phone` (or `pnpm phone:build` if the native app is not on the phone yet). Same Wi‑Fi as this Mac.
+3. Log in (Apple or `ana@sleepa.test` / `sleepwell`).
+4. Wallet → Add with Apple Pay or card. Apple Pay should sit at the top of Stripe’s sheet. Confirm with Face ID.
+
+Success: available balance goes up and a posted deposit shows in History. Stripe Dashboard → Payments should show a **test** PaymentIntent.
+
+If the sheet has cards but no Apple Pay: merchant id mismatch, missing entitlement, or the Stripe cert is not uploaded. If the sheet never opens: Stripe keys are missing or the API is unreachable from the phone.
+
+Google Sign-In uses `GOOGLE_CLIENT_ID` on the server and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` in the app.
+
+## How an event settles
+
+1. Join before 9pm in your timezone. The entry fee leaves your wallet.
+2. Sleep. Oura supplies the score; Apple Health can supply duration and bedtime.
+3. Hit every checked goal, every night, and you split the pool with the other finishers.
+4. Miss a night (or no data after 2pm) and you don’t qualify.
+5. If nobody finishes, entry fees return to wallets.
+6. Cash out to a linked US bank over ACH (2–3 business days).

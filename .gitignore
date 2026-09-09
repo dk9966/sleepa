@@ -1,0 +1,13 @@
+node_modules
+.next
+dist
+.env
+*.log
+.DS_Store
+server/drizzle
+mobile/.expo
+mobile/ios
+mobile/android
+mobile/dist
+mobile/.env
+

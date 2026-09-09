@@ -1,0 +1,65 @@
+export function formatCents(cents: number): string {
+  const sign = cents < 0 ? "−" : "";
+  return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
+}
+
+export function formatScore(score: number | null | undefined): string {
+  if (score === null || score === undefined) {
+    return "—";
+  }
+  return String(Math.round(score * 10) / 10);
+}
+
+export function formatHours(seconds: number): string {
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
+
+export function formatDay(day: string): string {
+  const parts = day.split("-").map(Number);
+  const year = parts[0];
+  const month = parts[1];
+  const date = parts[2];
+  if (!year || !month || !date) {
+    return day;
+  }
+  return new Date(year, month - 1, date).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+    weekday: "short",
+  });
+}
+
+export function formatBedtime(iso: string | null | undefined): string {
+  if (!iso) {
+    return "—";
+  }
+  const match = iso.match(/T(\d{2}):(\d{2})/);
+  if (!match) {
+    return "—";
+  }
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const suffix = hour24 >= 12 ? "pm" : "am";
+  return `${hour24 % 12 || 12}:${minute}${suffix}`;
+}
+
+export function txnLabel(kind: string, counterpartyName?: string | null): string {
+  switch (kind) {
+    case "deposit":
+      return "Added";
+    case "entry":
+      return "Event entry";
+    case "win":
+      return "Payout";
+    case "refund":
+      return "Refund";
+    case "withdrawal":
+      return "Cash out";
+    case "transfer_out":
+      return counterpartyName ? `Sent to ${counterpartyName}` : "Sent";
+    case "transfer_in":
+      return counterpartyName ? `From ${counterpartyName}` : "Received";
+    default:
+      return kind;
+  }
+}

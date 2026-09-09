@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sleepa
+      POSTGRES_PASSWORD: sleepa
+      POSTGRES_DB: sleepa
+    ports:
+      - "5432:5432"
+    volumes:
+      - sleepa_pg:/var/lib/postgresql/data
+
+volumes:
+  sleepa_pg:
