@@ -304,6 +304,15 @@ export async function refreshPayoutsEnabled(userId: string) {
   return updated;
 }
 
+async function waitForPayout(stripe: Stripe, payoutId: string, stripeAccount: string) {
+  let payout = await stripe.payouts.retrieve(payoutId, { stripeAccount });
+  for (let i = 0; i < 6 && payout.status === "pending"; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    payout = await stripe.payouts.retrieve(payoutId, { stripeAccount });
+  }
+  return payout;
+}
+
 export async function withdraw(userId: string, amountCents: number) {
   const wallet = await refreshPayoutsEnabled(userId);
   assertWithdrawAmount(amountCents, wallet.availableCents, wallet.payoutsEnabled);
@@ -350,14 +359,20 @@ export async function withdraw(userId: string, amountCents: number) {
       destination: wallet.stripeConnectAccountId,
       metadata: { userId, walletTxnId: txnId },
     });
-    const payout = await stripe.payouts.create(
+    const created = await stripe.payouts.create(
       { amount: amountCents, currency: "usd", metadata: { userId, walletTxnId: txnId } },
       { stripeAccount: wallet.stripeConnectAccountId }
     );
     await db
       .update(walletTxns)
-      .set({ stripeTransferId: transfer.id, stripePayoutId: payout.id })
+      .set({ stripeTransferId: transfer.id, stripePayoutId: created.id })
       .where(eq(walletTxns.id, txnId));
+    const payout = await waitForPayout(stripe, created.id, wallet.stripeConnectAccountId);
+    if (payout.status === "paid") {
+      await applyPayoutResult(payout.id, true);
+    } else if (payout.status === "failed" || payout.status === "canceled") {
+      await applyPayoutResult(payout.id, false);
+    }
   } catch (error) {
     await db.transaction(async (tx) => {
       await tx

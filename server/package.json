@@ -7,6 +7,7 @@
     "start": "tsx src/index.ts",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx src/db/seed.ts",
+    "demo:payout": "tsx src/scripts/demoPayout.ts",
     "test": "vitest run"
   },
   "dependencies": {

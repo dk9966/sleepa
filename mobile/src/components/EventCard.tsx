@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { formatCents } from "@/lib/format";
 import { colors, fonts } from "@/lib/theme";
 import { Card } from "./Card";
@@ -10,6 +10,7 @@ export function EventCard({
   poolCents,
   joined,
   onPress,
+  style,
 }: {
   title: string;
   meta: string;
@@ -17,17 +18,22 @@ export function EventCard({
   poolCents?: number;
   joined?: number;
   onPress: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Card onPress={onPress}>
+    <Card onPress={onPress} style={style}>
       <View style={styles.eventCard__top}>
         <Text style={styles.eventCard__badge}>{poolCents !== undefined ? "Open now" : "Event"}</Text>
         <Text style={styles.eventCard__pool}>
           {poolCents !== undefined ? `${formatCents(poolCents)} prize pool` : formatCents(stakeCents)}
         </Text>
       </View>
-      <Text style={styles.eventCard__title}>{title}</Text>
-      <Text style={styles.eventCard__meta}>{meta}</Text>
+      <Text numberOfLines={2} style={styles.eventCard__title}>
+        {title}
+      </Text>
+      <Text numberOfLines={2} style={styles.eventCard__meta}>
+        {meta}
+      </Text>
       {joined !== undefined ? (
         <Text style={styles.eventCard__joined}>
           {joined} joined · {formatCents(stakeCents)} to join

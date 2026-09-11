@@ -1,22 +1,24 @@
 import { type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { colors } from "@/lib/theme";
 
 export function Card({
   children,
   onPress,
+  style,
 }: {
   children: ReactNode;
   onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   if (onPress) {
     return (
-      <Pressable onPress={onPress} style={styles.card}>
+      <Pressable onPress={onPress} style={[styles.card, style]}>
         {children}
       </Pressable>
     );
   }
-  return <View style={styles.card}>{children}</View>;
+  return <View style={[styles.card, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({

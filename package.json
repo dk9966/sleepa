@@ -8,6 +8,7 @@
     "phone": "node ./scripts/phone.mjs",
     "phone:build": "node ./scripts/phone.mjs --build",
     "db:up": "docker compose up -d",
-    "test": "pnpm --filter server test"
+    "test": "pnpm --filter server test",
+    "demo:payout": "pnpm --filter server demo:payout"
   }
 }

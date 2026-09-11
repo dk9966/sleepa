@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import * as jose from "jose";
 import { db } from "../db/index.js";
 import { authIdentities, users, type User } from "../db/schema.js";
-import { env } from "../env.js";
+import { appleAudiences, googleAudiences } from "../env.js";
 import { HttpError } from "../lib/http.js";
 import { ensureWallet } from "../services/wallet.js";
 import { fallbackEmail, type AuthProvider } from "./identity.js";
@@ -13,14 +13,35 @@ export { fallbackEmail } from "./identity.js";
 const appleJwks = jose.createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys"));
 const googleJwks = jose.createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
 
+function peekJwt(token: string) {
+  try {
+    return jose.decodeJwt(token);
+  } catch {
+    return undefined;
+  }
+}
+
+export function appleAudienceMismatch(tokenAud: unknown, expected: string[]): string | undefined {
+  if (tokenAud == null || expected.length === 0) {
+    return undefined;
+  }
+  const received = (Array.isArray(tokenAud) ? tokenAud : [tokenAud]).map(String);
+  if (received.some((aud) => expected.includes(aud))) {
+    return undefined;
+  }
+  return `Invalid Apple token (issued for ${received.join(", ")}, expected ${expected.join(" or ")})`;
+}
+
 export async function verifyAppleIdentityToken(identityToken: string) {
-  if (!env.APPLE_CLIENT_ID) {
+  if (!appleAudiences.length) {
     throw new HttpError(400, "Apple login is not configured");
   }
+  const token = identityToken.trim();
   try {
-    const { payload } = await jose.jwtVerify(identityToken, appleJwks, {
+    const { payload } = await jose.jwtVerify(token, appleJwks, {
       issuer: "https://appleid.apple.com",
-      audience: env.APPLE_CLIENT_ID,
+      audience: appleAudiences,
+      clockTolerance: 60,
     });
     if (!payload.sub) {
       throw new HttpError(401, "Invalid Apple token");
@@ -33,22 +54,29 @@ export async function verifyAppleIdentityToken(identityToken: string) {
     if (error instanceof HttpError) {
       throw error;
     }
-    console.error("Apple identity token verify failed", error);
+    const claims = peekJwt(token);
+    const mismatch = appleAudienceMismatch(claims?.aud, appleAudiences);
+    console.error("Apple identity token verify failed", {
+      reason: error instanceof Error ? error.message : error,
+      tokenAud: claims?.aud,
+      expectedAud: appleAudiences,
+      iss: claims?.iss,
+    });
+    if (mismatch) {
+      throw new HttpError(401, mismatch);
+    }
     throw new HttpError(401, "Invalid Apple token");
   }
 }
 
 export async function verifyGoogleIdToken(idToken: string) {
-  if (!env.GOOGLE_CLIENT_ID) {
+  if (!googleAudiences.length) {
     throw new HttpError(400, "Google login is not configured");
   }
-  const audiences = env.GOOGLE_CLIENT_ID.split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
   try {
     const { payload } = await jose.jwtVerify(idToken, googleJwks, {
       issuer: ["https://accounts.google.com", "accounts.google.com"],
-      audience: audiences,
+      audience: googleAudiences,
     });
     if (!payload.sub) {
       throw new HttpError(401, "Invalid Google token");

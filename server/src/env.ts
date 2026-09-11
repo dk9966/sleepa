@@ -1,9 +1,10 @@
 import { config } from "dotenv";
-import { resolve } from "node:path";
-
-config({ path: resolve(process.cwd(), ".env") });
-config({ path: resolve(process.cwd(), "../.env") });
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+config({ path: resolve(rootDir, ".env") });
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -41,7 +42,13 @@ export const env = schema.parse({
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
 });
 
+function splitIds(value: string): string[] {
+  return value.split(",").map((id) => id.trim()).filter(Boolean);
+}
+
 export const ouraConfigured = Boolean(env.OURA_CLIENT_ID && env.OURA_CLIENT_SECRET);
 export const stripeConfigured = Boolean(env.STRIPE_SECRET_KEY);
-export const appleAuthConfigured = Boolean(env.APPLE_CLIENT_ID);
-export const googleAuthConfigured = Boolean(env.GOOGLE_CLIENT_ID);
+export const appleAudiences = splitIds(env.APPLE_CLIENT_ID);
+export const googleAudiences = splitIds(env.GOOGLE_CLIENT_ID);
+export const appleAuthConfigured = appleAudiences.length > 0;
+export const googleAuthConfigured = googleAudiences.length > 0;

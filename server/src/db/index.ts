@@ -1,8 +1,3 @@
-import { config } from "dotenv";
-import { resolve } from "node:path";
-
-config({ path: resolve(process.cwd(), ".env") });
-config({ path: resolve(process.cwd(), "../.env") });
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { env } from "../env.js";

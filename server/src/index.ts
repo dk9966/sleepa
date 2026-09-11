@@ -1,13 +1,8 @@
-import { config } from "dotenv";
-import { resolve } from "node:path";
-
-config({ path: resolve(process.cwd(), ".env") });
-config({ path: resolve(process.cwd(), "../.env") });
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { env } from "./env.js";
+import { appleAuthConfigured, appleAudiences, env } from "./env.js";
 import { HttpError } from "./lib/http.js";
 import { authRoutes } from "./routes/auth.js";
 import { groupRoutes } from "./routes/groups.js";
@@ -50,7 +45,7 @@ app.use(
   })
 );
 
-app.get("/health", (c) => c.json({ ok: true }));
+app.get("/health", (c) => c.json({ ok: true, name: "sleepa" }));
 app.route("/auth", authRoutes);
 app.route("/oura", ouraRoutes);
 app.route("/sleep", sleepRoutes);
@@ -82,4 +77,9 @@ setInterval(() => {
 
 serve({ fetch: app.fetch, hostname: "0.0.0.0", port: env.PORT }, () => {
   console.log(`Sleepa server on http://localhost:${env.PORT}`);
+  if (appleAuthConfigured) {
+    console.log(`Apple Sign In audience ${appleAudiences.join(", ")}`);
+  } else {
+    console.log("Apple Sign In off - set APPLE_CLIENT_ID in .env");
+  }
 });
