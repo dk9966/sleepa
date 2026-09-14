@@ -49,6 +49,7 @@ const schema = z.object({
   STRIPE_SECRET_KEY: z.string().optional().default(""),
   STRIPE_PUBLISHABLE_KEY: z.string().optional().default(""),
   STRIPE_WEBHOOK_SECRET: z.string().optional().default(""),
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().optional().default(""),
   APPLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
 });
@@ -68,6 +69,7 @@ export const env = schema.parse({
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
   STRIPE_PUBLISHABLE_KEY: process.env.STRIPE_PUBLISHABLE_KEY,
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET,
+  STRIPE_CONNECT_WEBHOOK_SECRET: process.env.STRIPE_CONNECT_WEBHOOK_SECRET,
   APPLE_CLIENT_ID: process.env.APPLE_CLIENT_ID,
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
 });

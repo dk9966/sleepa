@@ -112,10 +112,17 @@ walletRoutes.post("/stripe-webhook", async (c) => {
     throw new HttpError(400, "Missing Stripe signature");
   }
   const stripe = requireStripe();
+  const secrets = [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_CONNECT_WEBHOOK_SECRET].filter(Boolean);
   let event;
-  try {
-    event = stripe.webhooks.constructEvent(raw, signature, env.STRIPE_WEBHOOK_SECRET);
-  } catch {
+  for (const secret of secrets) {
+    try {
+      event = stripe.webhooks.constructEvent(raw, signature, secret);
+      break;
+    } catch {
+      // try the Connect signing secret next
+    }
+  }
+  if (!event) {
     throw new HttpError(400, "Invalid Stripe signature");
   }
   await handleStripeEvent(event);

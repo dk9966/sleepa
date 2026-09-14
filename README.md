@@ -182,6 +182,7 @@ MOBILE_APP_SCHEME=sleepa
 STRIPE_SECRET_KEY=rk_test_...
 STRIPE_PUBLISHABLE_KEY=pk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
+STRIPE_CONNECT_WEBHOOK_SECRET=whsec_...
 APPLE_CLIENT_ID=app.edge.sleep
 GOOGLE_CLIENT_ID=
 OURA_CLIENT_ID=
@@ -200,7 +201,7 @@ In the Stripe **test** Dashboard, add two endpoints to `https://<api>.up.railway
 - Account events: `payment_intent.succeeded`, `payout.paid`, `payout.failed`, `account.updated`
 - Connect / connected-account events: same payout events, plus `v2.core.account[requirements].updated` if the Dashboard offers it
 
-Paste the signing secret into `STRIPE_WEBHOOK_SECRET`.
+Paste the account signing secret into `STRIPE_WEBHOOK_SECRET` and the Connect signing secret into `STRIPE_CONNECT_WEBHOOK_SECRET`.
 
 ### Release iPhone build
 
