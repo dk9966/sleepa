@@ -1,11 +1,12 @@
 import { Fraunces_500Medium, Fraunces_600SemiBold } from "@expo-google-fonts/fraunces";
 import { Outfit_400Regular, Outfit_500Medium, Outfit_600SemiBold } from "@expo-google-fonts/outfit";
-import { StripeProvider } from "@stripe/stripe-react-native";
+import { handleURLCallback, StripeProvider } from "@stripe/stripe-react-native";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { Linking } from "react-native";
 import { AgeGate } from "@/components/AgeGate";
 import { AuthProvider } from "@/lib/auth";
 import { colors } from "@/lib/theme";
@@ -28,6 +29,19 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [loaded]);
+
+  useEffect(() => {
+    function onUrl({ url }: { url: string }) {
+      handleURLCallback(url);
+    }
+    const sub = Linking.addEventListener("url", onUrl);
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        handleURLCallback(url);
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   if (!loaded) {
     return null;
@@ -58,7 +72,7 @@ export default function RootLayout() {
             <Stack.Screen name="group/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="legal" options={{ title: "Official Rules" }} />
             <Stack.Screen name="oura/callback" options={{ headerShown: false }} />
-            <Stack.Screen name="wallet/connect" options={{ title: "Bank account" }} />
+            <Stack.Screen name="wallet/connect" options={{ title: "Connect your bank" }} />
             <Stack.Screen name="+not-found" />
           </Stack>
         </AgeGate>

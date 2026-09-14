@@ -8,7 +8,7 @@ import { Card } from "@/components/Card";
 import { Empty } from "@/components/Empty";
 import { Field } from "@/components/Field";
 import { Screen } from "@/components/Screen";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, WITHDRAW_MS } from "@/lib/api";
 import { formatCents, txnLabel } from "@/lib/format";
 import { colors, fonts } from "@/lib/theme";
 import type { WalletView } from "@/lib/types";
@@ -189,6 +189,7 @@ export default function WalletScreen() {
     try {
       await api("/wallet/withdraw", {
         method: "POST",
+        timeoutMs: WITHDRAW_MS,
         body: JSON.stringify({ amountCents: Math.round(Number(withdrawAmount) * 100) }),
       });
       await load();
@@ -224,9 +225,11 @@ export default function WalletScreen() {
 
       <Text style={styles.wallet__kicker}>Available</Text>
       <Text style={styles.wallet__balance}>{formatCents(available)}</Text>
-      <Text style={styles.wallet__pending}>
-        {wallet?.pendingCents ? `${formatCents(wallet.pendingCents)} pending` : "Available"}
-      </Text>
+      {wallet?.pendingCents ? (
+        <Text style={styles.wallet__pending}>{formatCents(wallet.pendingCents)} on the way to your bank</Text>
+      ) : (
+        <Text style={styles.wallet__pending}>Available</Text>
+      )}
 
       {error ? <Text style={styles.wallet__error}>{error}</Text> : null}
 
@@ -330,7 +333,7 @@ export default function WalletScreen() {
         </>
       ) : (
         <Button
-          label="Link a bank account"
+          label={wallet?.identityDue ? "Finish payout setup" : "Connect your bank"}
           onPress={() => router.push("/wallet/connect")}
           variant="ghost"
         />

@@ -159,3 +159,83 @@ Google Sign-In uses `GOOGLE_CLIENT_ID` on the server and `EXPO_PUBLIC_GOOGLE_IOS
 4. Miss a night (or no data after 2pm) and you don’t qualify.
 5. If nobody finishes, entry fees return to wallets.
 6. Cash out to a linked US bank over ACH (2–3 business days).
+
+## Production (Railway + live money)
+
+Local stays on Docker Postgres and Stripe **test** keys. Production is the same API on Railway with a hosted database. Do not put live keys on Railway until the Stripe account is activated.
+
+### Railway
+
+1. New project → **Deploy from GitHub** (this repo).
+2. Add **PostgreSQL**. On the API service, set `DATABASE_URL=${{Postgres.DATABASE_URL}}`.
+3. The repo [`Dockerfile`](Dockerfile) and [`railway.toml`](railway.toml) build the server, run `pnpm --filter server db:migrate` before start, and serve `/health`.
+4. Do **not** run `db:seed` on Railway. Demo wallets stay local.
+
+API variables (Railway Variables, never git):
+
+```
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+SESSION_SECRET=<long random string>
+CLIENT_URL=https://<optional-web>
+PUBLIC_API_URL=https://<api>.up.railway.app
+MOBILE_APP_SCHEME=sleepa
+STRIPE_SECRET_KEY=rk_test_...
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+APPLE_CLIENT_ID=app.edge.sleep
+GOOGLE_CLIENT_ID=
+OURA_CLIENT_ID=
+OURA_CLIENT_SECRET=
+OURA_REDIRECT_URI=
+OURA_WEBHOOK_URL=
+OURA_WEBHOOK_VERIFY_TOKEN=
+```
+
+Prefer a [restricted API key](https://docs.stripe.com/keys/restricted-api-keys.md) (`rk_test_` / later `rk_live_`) over a secret key.
+
+### Test webhooks on the public API
+
+In the Stripe **test** Dashboard, add two endpoints to `https://<api>.up.railway.app/wallet/stripe-webhook`:
+
+- Account events: `payment_intent.succeeded`, `payout.paid`, `payout.failed`, `account.updated`
+- Connect / connected-account events: same payout events, plus `v2.core.account[requirements].updated` if the Dashboard offers it
+
+Paste the signing secret into `STRIPE_WEBHOOK_SECRET`.
+
+### Release iPhone build
+
+`pnpm phone` still talks to this Mac. A release / TestFlight build uses `EXPO_PUBLIC_API_URL` because `__DEV__` is false.
+
+`mobile/.env`:
+
+```
+EXPO_PUBLIC_API_URL=https://<api>.up.railway.app
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
+```
+
+Then `pnpm phone:build`. After Stripe goes live, change that publishable key to `pk_live_...` and rebuild.
+
+### Stripe live cutover (you, in the Dashboard)
+
+Test keys on Railway first. Prove deposit, bank link, and a test cash-out against the public URL. Then:
+
+1. [Activate the account](https://dashboard.stripe.com/account/onboarding): legal entity, your identity, payout bank, 2FA.
+2. [Connect platform profile](https://dashboard.stripe.com/settings/connect).
+3. Tell Stripe what this is: skill-based sleep contests, entry fee, finishers split the pot, 18+ / Official Rules in the app. They can restrict prize-pool products. Do not describe it as a gift card.
+4. [Financial Connections](https://dashboard.stripe.com/settings/financial-connections) — apply for live bank login. Test mode works without this; live does not.
+5. Live restricted key + live publishable key. Put them only in Railway and the release `mobile/.env`.
+6. Live webhook endpoints (account + Connect) and a new `whsec_`. Set `STRIPE_WEBHOOK_SECRET` and `PUBLIC_API_URL`.
+7. Live Apple Pay cert (test CSR is not reuseable):
+   - [Stripe live iOS certificates](https://dashboard.stripe.com/settings/ios_certificates) → download CSR
+   - Apple merchant id `merchant.app.edge.sleep` → Payment Processing Certificate → upload that CSR
+   - Upload the `.cer` to **live** Stripe
+   - Do not commit `stripe/apple_pay.cer`
+8. [Go-live checklist](https://docs.stripe.com/get-started/checklist/go-live.md)
+
+### First real money (founder only)
+
+1. Release build pointed at Railway with **live** keys.
+2. Deposit $10 with Apple Pay. Confirm the ledger and a live PaymentIntent in the Dashboard.
+3. Finish identity + connect your own US bank.
+4. Cash out $10. Confirm pending in History, then ACH in 2–3 business days.
+5. Only then let other people use it.

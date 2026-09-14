@@ -1,18 +1,20 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireUser } from "../auth/session.js";
-import { env } from "../env.js";
+import { env, publicApiOrigin } from "../env.js";
 import { HttpError } from "../lib/http.js";
 import {
+  confirmBankLink,
   confirmDeposit,
   confirmTransfer,
-  createConnectOnboardingLink,
+  createBankLinkSession,
   createDepositIntent,
+  createOnboardingLink,
   createTransferIntent,
+  getPayoutSetup,
   getWalletView,
   handleStripeEvent,
   lookupPayee,
-  refreshPayoutsEnabled,
   requireStripe,
   transferFromWallet,
   withdraw,
@@ -37,15 +39,33 @@ walletRoutes.post("/deposit-confirm", async (c) => {
   return c.json(await confirmDeposit(user.id, body.paymentIntentId));
 });
 
-walletRoutes.post("/connect-link", async (c) => {
+walletRoutes.post("/bank-session", async (c) => {
   const user = await requireUser(c);
-  return c.json(await createConnectOnboardingLink(user.id, user.email));
+  return c.json(await createBankLinkSession(user.id, user.email, user.name));
+});
+
+walletRoutes.post("/bank-confirm", async (c) => {
+  const user = await requireUser(c);
+  const body = z.object({ setupIntentId: z.string().min(1) }).parse(await c.req.json());
+  return c.json(await confirmBankLink(user.id, body.setupIntentId));
 });
 
 walletRoutes.post("/connect-status", async (c) => {
   const user = await requireUser(c);
-  const wallet = await refreshPayoutsEnabled(user.id);
-  return c.json({ payoutsEnabled: wallet.payoutsEnabled });
+  return c.json(await getPayoutSetup(user.id));
+});
+
+walletRoutes.post("/onboarding-link", async (c) => {
+  const user = await requireUser(c);
+  return c.json(await createOnboardingLink(user.id, user.email, user.name, publicApiOrigin(c.req.url)));
+});
+
+walletRoutes.get("/onboarding-return", (c) => {
+  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/connect`);
+});
+
+walletRoutes.get("/onboarding-refresh", (c) => {
+  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/connect?refresh=1`);
 });
 
 walletRoutes.post("/withdraw", async (c) => {

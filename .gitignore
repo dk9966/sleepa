@@ -5,10 +5,11 @@ dist
 *.log
 *.tsbuildinfo
 .DS_Store
-server/drizzle
 mobile/.expo
 mobile/ios
 mobile/android
 mobile/dist
 mobile/.env
+stripe/*.cer
+stripe/*.certSigningRequest
 

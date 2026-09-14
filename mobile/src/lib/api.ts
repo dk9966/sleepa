@@ -4,6 +4,7 @@ import { getToken } from "./session";
 
 const API_PORT = 4000;
 const FETCH_MS = 8_000;
+export const WITHDRAW_MS = 25_000;
 
 function hostnameFrom(value: string | undefined | null): string | null {
   if (!value) {
@@ -82,9 +83,9 @@ export class ApiError extends Error {
   }
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = FETCH_MS): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
@@ -92,10 +93,11 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs, ...requestInit } = init;
   const apiUrl = getApiUrl();
-  const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+  const headers = new Headers(requestInit.headers);
+  if (requestInit.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const token = await getToken();
@@ -105,7 +107,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${apiUrl}${path}`, { ...init, headers });
+    res = await fetchWithTimeout(`${apiUrl}${path}`, { ...requestInit, headers }, timeoutMs ?? FETCH_MS);
   } catch {
     throw new ApiError(`Can't reach the API at ${apiUrl}. Run pnpm phone (or pnpm --filter server dev).`, 0);
   }

@@ -56,10 +56,18 @@ export type MyPot = {
   goalLabel: string;
 };
 
+export type PayoutSetup = {
+  payoutsEnabled: boolean;
+  identityDue: boolean;
+  bankLinked: boolean;
+};
+
 export type WalletView = {
   availableCents: number;
   pendingCents: number;
   payoutsEnabled: boolean;
+  identityDue: boolean;
+  bankLinked: boolean;
   hasConnectAccount: boolean;
   stripeConfigured: boolean;
   publishableKey: string | null;

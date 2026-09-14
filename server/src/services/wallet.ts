@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import { db } from "../db/index.js";
 import { users, wallets, walletTxns } from "../db/schema.js";
@@ -15,7 +15,14 @@ import {
   MIN_TRANSFER_CENTS,
   MIN_WITHDRAW_CENTS,
 } from "./walletAmounts.js";
+import {
+  identityRequirementsDue,
+  recipientCanReceive,
+  type PayoutSetup,
+  type RecipientAccount,
+} from "./walletPayouts.js";
 
+export type { PayoutSetup } from "./walletPayouts.js";
 export {
   assertDepositAmount,
   assertTransferAmount,
@@ -72,7 +79,12 @@ async function ensureStripeCustomer(userId: string) {
 }
 
 export async function getWalletView(userId: string) {
-  await refreshPayoutsEnabled(userId).catch(() => undefined);
+  const setup = await getPayoutSetup(userId).catch((): PayoutSetup => ({
+    payoutsEnabled: false,
+    identityDue: false,
+    bankLinked: false,
+  }));
+  await voidAbandonedDeposits(userId).catch(() => undefined);
   const wallet = await ensureWallet(userId);
   const rows = await db
     .select({
@@ -85,14 +97,24 @@ export async function getWalletView(userId: string) {
     })
     .from(walletTxns)
     .leftJoin(users, eq(users.id, walletTxns.counterpartyUserId))
-    .where(eq(walletTxns.userId, userId))
+    .where(
+      and(
+        eq(walletTxns.userId, userId),
+        or(
+          eq(walletTxns.status, "posted"),
+          and(eq(walletTxns.kind, "withdrawal"), eq(walletTxns.status, "pending"))
+        )
+      )
+    )
     .orderBy(desc(walletTxns.createdAt))
     .limit(50);
 
   return {
     availableCents: wallet.availableCents,
     pendingCents: wallet.pendingCents,
-    payoutsEnabled: wallet.payoutsEnabled,
+    payoutsEnabled: setup.payoutsEnabled,
+    identityDue: setup.identityDue,
+    bankLinked: setup.bankLinked,
     hasConnectAccount: Boolean(wallet.stripeConnectAccountId),
     stripeConfigured,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY || null,
@@ -118,22 +140,41 @@ export async function createDepositIntent(userId: string, amountCents: number) {
     metadata: { userId, kind: "deposit" },
   });
 
-  await db.insert(walletTxns).values({
-    userId,
-    kind: "deposit",
-    status: "pending",
-    amountCents,
-    stripePaymentIntentId: intent.id,
-  });
-  await db
-    .update(wallets)
-    .set({
-      pendingCents: sql`${wallets.pendingCents} + ${amountCents}`,
-      updatedAt: new Date(),
-    })
-    .where(eq(wallets.userId, userId));
-
   return { clientSecret: intent.client_secret, paymentIntentId: intent.id };
+}
+
+async function voidAbandonedDeposits(userId: string) {
+  const pending = await db
+    .select()
+    .from(walletTxns)
+    .where(
+      and(eq(walletTxns.userId, userId), eq(walletTxns.kind, "deposit"), eq(walletTxns.status, "pending"))
+    );
+  if (!pending.length) {
+    return;
+  }
+
+  const stripe = stripeConfigured ? requireStripe() : null;
+  for (const txn of pending) {
+    if (txn.stripePaymentIntentId && stripe) {
+      const intent = await stripe.paymentIntents.retrieve(txn.stripePaymentIntentId);
+      if (intent.status === "succeeded") {
+        await applyDepositSucceeded(intent.id, intent.amount, userId);
+        continue;
+      }
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.update(walletTxns).set({ status: "failed" }).where(eq(walletTxns.id, txn.id));
+      await tx
+        .update(wallets)
+        .set({
+          pendingCents: sql`GREATEST(${wallets.pendingCents} - ${txn.amountCents}, 0)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(wallets.userId, userId));
+    });
+  }
 }
 
 export async function confirmDeposit(userId: string, paymentIntentId: string) {
@@ -252,65 +293,212 @@ export async function creditPotPayoutInTx(
   });
 }
 
-export async function createConnectOnboardingLink(userId: string, email: string) {
-  const stripe = requireStripe();
-  let wallet = await ensureWallet(userId);
-
-  if (!wallet.stripeConnectAccountId) {
-    const account = await stripe.accounts.create({
-      type: "express",
-      country: "US",
-      email,
-      capabilities: { transfers: { requested: true } },
-      settings: { payouts: { schedule: { interval: "manual" } } },
-      metadata: { userId },
-    });
-    const [updated] = await db
-      .update(wallets)
-      .set({ stripeConnectAccountId: account.id, updatedAt: new Date() })
-      .where(eq(wallets.userId, userId))
-      .returning();
-    wallet = updated;
-  }
-
-  const link = await stripe.accountLinks.create({
-    account: wallet.stripeConnectAccountId!,
-    refresh_url: `${env.MOBILE_APP_SCHEME}://wallet/connect?refresh=1`,
-    return_url: `${env.MOBILE_APP_SCHEME}://wallet/connect?return=1`,
-    type: "account_onboarding",
-  });
-
-  return { url: link.url };
+async function platformCanAttachBank(accountId: string) {
+  const account = await requireStripe().accounts.retrieve(accountId);
+  return account.controller?.requirement_collection === "application";
 }
 
-export async function refreshPayoutsEnabled(userId: string) {
-  const wallet = await ensureWallet(userId);
-  if (!wallet.stripeConnectAccountId || !stripeConfigured) {
+async function createRecipientAccount(userId: string, email: string, name: string) {
+  return requireStripe().v2.core.accounts.create({
+    contact_email: email,
+    display_name: name || email,
+    dashboard: "none",
+    defaults: {
+      responsibilities: {
+        fees_collector: "application",
+        losses_collector: "application",
+      },
+    },
+    identity: {
+      country: "us",
+      entity_type: "individual",
+    },
+    configuration: {
+      recipient: {
+        capabilities: {
+          stripe_balance: {
+            stripe_transfers: { requested: true },
+          },
+        },
+      },
+    },
+    metadata: { userId },
+  });
+}
+
+async function ensureRecipientAccount(userId: string, email: string, name: string) {
+  const wallet = await ensureStripeCustomer(userId);
+  if (wallet.stripeConnectAccountId && (await platformCanAttachBank(wallet.stripeConnectAccountId))) {
     return wallet;
   }
 
-  const stripe = requireStripe();
-  const account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId);
-  const payoutsEnabled = Boolean(account.payouts_enabled);
-  if (payoutsEnabled === wallet.payoutsEnabled) {
-    return wallet;
-  }
-
+  const account = await createRecipientAccount(userId, email, name);
   const [updated] = await db
     .update(wallets)
-    .set({ payoutsEnabled, updatedAt: new Date() })
+    .set({ stripeConnectAccountId: account.id, updatedAt: new Date() })
     .where(eq(wallets.userId, userId))
     .returning();
   return updated;
 }
 
-async function waitForPayout(stripe: Stripe, payoutId: string, stripeAccount: string) {
-  let payout = await stripe.payouts.retrieve(payoutId, { stripeAccount });
-  for (let i = 0; i < 6 && payout.status === "pending"; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    payout = await stripe.payouts.retrieve(payoutId, { stripeAccount });
+function stripeMessage(error: unknown, fallback: string) {
+  if (error instanceof Stripe.errors.StripeError && error.message) {
+    return error.message;
   }
-  return payout;
+  return fallback;
+}
+
+export async function createBankLinkSession(userId: string, email: string, name: string) {
+  const wallet = await ensureRecipientAccount(userId, email, name);
+  const stripe = requireStripe();
+  let intent: Stripe.SetupIntent;
+  try {
+    intent = await stripe.setupIntents.create({
+      customer: wallet.stripeCustomerId!,
+      automatic_payment_methods: { enabled: true },
+      flow_directions: ["outbound"],
+      payment_method_options: {
+        us_bank_account: {
+          verification_method: "instant",
+          financial_connections: {
+            permissions: ["payment_method"],
+          },
+        },
+      },
+      metadata: { userId, kind: "payout_bank" },
+    });
+  } catch (error) {
+    throw new HttpError(502, stripeMessage(error, "Could not start bank link"));
+  }
+  if (!intent.client_secret) {
+    throw new HttpError(502, "Could not start bank link");
+  }
+  return {
+    clientSecret: intent.client_secret,
+    setupIntentId: intent.id,
+    name,
+    email,
+  };
+}
+
+export async function confirmBankLink(userId: string, setupIntentId: string) {
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  const wallet = await ensureRecipientAccount(userId, user?.email ?? "", user?.name ?? "");
+  if (!wallet.stripeConnectAccountId || !wallet.stripeCustomerId) {
+    throw new HttpError(400, "Link a bank account before cashing out");
+  }
+
+  const stripe = requireStripe();
+  const intent = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
+  if (intent.metadata?.userId !== userId || intent.metadata?.kind !== "payout_bank") {
+    throw new HttpError(403, "Bank link does not belong to this account");
+  }
+  if (intent.status !== "succeeded") {
+    throw new HttpError(409, "Bank is not linked yet");
+  }
+
+  const paymentMethodId =
+    typeof intent.payment_method === "string" ? intent.payment_method : intent.payment_method?.id;
+  if (!paymentMethodId) {
+    throw new HttpError(409, "Bank is not linked yet");
+  }
+
+  try {
+    const token = await stripe.tokens.create({
+      bank_account: { payment_method: paymentMethodId },
+      customer: wallet.stripeCustomerId,
+    } as Stripe.TokenCreateParams);
+    await stripe.accounts.createExternalAccount(wallet.stripeConnectAccountId, {
+      external_account: token.id,
+    });
+  } catch (error) {
+    throw new HttpError(502, stripeMessage(error, "Could not save your bank"));
+  }
+
+  return getWalletView(userId);
+}
+
+async function hasPayoutBank(accountId: string) {
+  const stripe = requireStripe();
+  const account = await stripe.accounts.retrieve(accountId);
+  return (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+}
+
+export async function getPayoutSetup(userId: string): Promise<PayoutSetup> {
+  const wallet = await ensureWallet(userId);
+  if (!wallet.stripeConnectAccountId || !stripeConfigured) {
+    return { payoutsEnabled: false, identityDue: false, bankLinked: false };
+  }
+
+  const stripe = requireStripe();
+  const account = await stripe.v2.core.accounts.retrieve(wallet.stripeConnectAccountId, {
+    include: ["configuration.recipient", "requirements"],
+  });
+  const recipient = account as RecipientAccount;
+  const canReceive = recipientCanReceive(recipient);
+  const bankLinked = await hasPayoutBank(wallet.stripeConnectAccountId);
+  const identityDue = !canReceive && identityRequirementsDue(recipient);
+  const payoutsEnabled = canReceive && bankLinked;
+  if (payoutsEnabled !== wallet.payoutsEnabled) {
+    await db
+      .update(wallets)
+      .set({ payoutsEnabled, updatedAt: new Date() })
+      .where(eq(wallets.userId, userId));
+  }
+  return { payoutsEnabled, identityDue, bankLinked };
+}
+
+export async function refreshPayoutsEnabled(userId: string) {
+  const setup = await getPayoutSetup(userId);
+  const wallet = await ensureWallet(userId);
+  return { ...wallet, payoutsEnabled: setup.payoutsEnabled };
+}
+
+export async function refreshPayoutsForConnectAccount(accountId: string) {
+  const [wallet] = await db
+    .select()
+    .from(wallets)
+    .where(eq(wallets.stripeConnectAccountId, accountId))
+    .limit(1);
+  if (!wallet) {
+    return;
+  }
+  await getPayoutSetup(wallet.userId);
+}
+
+export async function createOnboardingLink(userId: string, email: string, name: string, publicOrigin: string) {
+  const wallet = await ensureRecipientAccount(userId, email, name);
+  if (!wallet.stripeConnectAccountId) {
+    throw new HttpError(502, "Could not start identity check");
+  }
+  if (!publicOrigin.startsWith("https://")) {
+    throw new HttpError(400, "Identity check needs the public HTTPS API");
+  }
+
+  const stripe = requireStripe();
+  try {
+    const link = await stripe.v2.core.accountLinks.create({
+      account: wallet.stripeConnectAccountId,
+      use_case: {
+        type: "account_onboarding",
+        account_onboarding: {
+          configurations: ["recipient"],
+          return_url: `${publicOrigin}/wallet/onboarding-return`,
+          refresh_url: `${publicOrigin}/wallet/onboarding-refresh`,
+          collection_options: { fields: "currently_due" },
+        },
+      },
+    });
+    if (!link.url) {
+      throw new HttpError(502, "Could not start identity check");
+    }
+    return { url: link.url };
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    throw new HttpError(502, stripeMessage(error, "Could not start identity check"));
+  }
 }
 
 export async function withdraw(userId: string, amountCents: number) {
@@ -367,11 +555,10 @@ export async function withdraw(userId: string, amountCents: number) {
       .update(walletTxns)
       .set({ stripeTransferId: transfer.id, stripePayoutId: created.id })
       .where(eq(walletTxns.id, txnId));
-    const payout = await waitForPayout(stripe, created.id, wallet.stripeConnectAccountId);
-    if (payout.status === "paid") {
-      await applyPayoutResult(payout.id, true);
-    } else if (payout.status === "failed" || payout.status === "canceled") {
-      await applyPayoutResult(payout.id, false);
+    if (created.status === "paid") {
+      await applyPayoutResult(created.id, true);
+    } else if (created.status === "failed" || created.status === "canceled") {
+      await applyPayoutResult(created.id, false);
     }
   } catch (error) {
     await db.transaction(async (tx) => {
@@ -391,7 +578,7 @@ export async function withdraw(userId: string, amountCents: number) {
     throw new HttpError(502, "Cash out failed. Your balance was put back.");
   }
 
-  return { ok: true };
+  return { ok: true, status: "pending" as const };
 }
 
 async function requirePayee(fromUserId: string, toUserId: string) {
@@ -639,5 +826,13 @@ export async function handleStripeEvent(event: Stripe.Event) {
 
   if (event.type === "payout.failed") {
     await applyPayoutResult(event.data.object.id, false);
+    return;
+  }
+
+  if (event.type === "account.updated" || event.type.includes("account[requirements]")) {
+    const accountId = (event.data.object as { id?: string }).id;
+    if (accountId) {
+      await refreshPayoutsForConnectAccount(accountId);
+    }
   }
 }

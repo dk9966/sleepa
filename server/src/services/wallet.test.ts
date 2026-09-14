@@ -9,6 +9,7 @@ import {
   MIN_TRANSFER_CENTS,
   MIN_WITHDRAW_CENTS,
 } from "./walletAmounts.js";
+import { identityRequirementsDue, recipientCanReceive } from "./walletPayouts.js";
 import { HttpError } from "../lib/http.js";
 
 describe("wallet amounts", () => {
@@ -56,5 +57,49 @@ describe("wallet amounts", () => {
   it("requires $5 for a card send", () => {
     expect(() => assertTransferAmount(MIN_TRANSFER_CENTS, "card")).toThrow(HttpError);
     expect(() => assertTransferAmount(MIN_CARD_TRANSFER_CENTS, "card")).not.toThrow();
+  });
+});
+
+describe("payout readiness", () => {
+  it("treats active recipient transfers as ready", () => {
+    expect(
+      recipientCanReceive({
+        configuration: {
+          recipient: {
+            capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } },
+          },
+        },
+      })
+    ).toBe(true);
+  });
+
+  it("asks for identity when transfers are not active", () => {
+    expect(
+      identityRequirementsDue({
+        configuration: {
+          recipient: {
+            capabilities: { stripe_balance: { stripe_transfers: { status: "restricted" } } },
+          },
+        },
+        requirements: {
+          entries: [{ status: "currently_due", restricts_capabilities: true }],
+        },
+      })
+    ).toBe(true);
+  });
+
+  it("does not ask for identity after transfers are active", () => {
+    expect(
+      identityRequirementsDue({
+        configuration: {
+          recipient: {
+            capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } },
+          },
+        },
+        requirements: {
+          entries: [{ status: "currently_due", restricts_capabilities: true }],
+        },
+      })
+    ).toBe(false);
   });
 });

@@ -6,6 +6,8 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "demo:payout": "tsx src/scripts/demoPayout.ts",
     "test": "vitest run"
@@ -18,7 +20,7 @@
     "jose": "^6.2.10",
     "luxon": "^3.7.1",
     "postgres": "^3.4.7",
-    "stripe": "^18.5.0",
+    "stripe": "^22.6.2",
     "zod": "^3.25.76"
   },
   "devDependencies": {

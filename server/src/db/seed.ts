@@ -1,6 +1,10 @@
 import { config } from "dotenv";
 import { resolve } from "node:path";
 
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Do not seed the production database");
+}
+
 config({ path: resolve(process.cwd(), ".env") });
 config({ path: resolve(process.cwd(), "../.env") });
 import { DateTime } from "luxon";
