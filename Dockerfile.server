@@ -1,7 +1,6 @@
 FROM node:20-bookworm-slim
 
 WORKDIR /app
-ENV NODE_ENV=production
 
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
@@ -14,5 +13,6 @@ RUN pnpm install --frozen-lockfile --filter server...
 
 COPY server ./server
 
+ENV NODE_ENV=production
 EXPOSE 4000
 CMD ["pnpm", "--filter", "server", "start"]

@@ -21,13 +21,13 @@
     "luxon": "^3.7.1",
     "postgres": "^3.4.7",
     "stripe": "^22.6.2",
+    "tsx": "^4.20.5",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/luxon": "^3.7.1",
     "@types/node": "^24.3.0",
     "drizzle-kit": "^0.31.4",
-    "tsx": "^4.20.5",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   }
