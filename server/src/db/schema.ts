@@ -217,6 +217,8 @@ export const walletTxns = pgTable(
       onDelete: "set null",
     }),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
+    stripeChargeId: text("stripe_charge_id"),
+    stripeChargeUsedCents: integer("stripe_charge_used_cents").notNull().default(0),
     stripeTransferId: text("stripe_transfer_id"),
     stripePayoutId: text("stripe_payout_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

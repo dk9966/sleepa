@@ -6,6 +6,7 @@ import { HttpError, requestClientIp } from "../lib/http.js";
 import {
   confirmBankLink,
   confirmDeposit,
+  confirmPayoutCard,
   confirmTransfer,
   createBankLinkSession,
   createDepositIntent,
@@ -48,6 +49,12 @@ walletRoutes.post("/bank-confirm", async (c) => {
   const user = await requireUser(c);
   const body = z.object({ setupIntentId: z.string().min(1) }).parse(await c.req.json());
   return c.json(await confirmBankLink(user.id, body.setupIntentId, requestClientIp(c.req.raw.headers)));
+});
+
+walletRoutes.post("/payout-card", async (c) => {
+  const user = await requireUser(c);
+  const body = z.object({ token: z.string().min(1) }).parse(await c.req.json());
+  return c.json(await confirmPayoutCard(user.id, body.token, requestClientIp(c.req.raw.headers)));
 });
 
 walletRoutes.post("/connect-status", async (c) => {

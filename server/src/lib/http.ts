@@ -9,7 +9,7 @@ export class HttpError extends Error {
   }
 }
 
-export function requestClientIp(headers: { get: (name: string) => string | undefined }) {
+export function requestClientIp(headers: { get: (name: string) => string | null | undefined }) {
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
     return forwarded.split(",")[0]?.trim() || "";

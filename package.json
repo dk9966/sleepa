@@ -7,6 +7,7 @@
     "dev": "pnpm -r --parallel dev",
     "phone": "node ./scripts/phone.mjs",
     "phone:build": "node ./scripts/phone.mjs --build",
+    "phone:hosted": "node ./scripts/phone.mjs --hosted",
     "db:up": "docker compose up -d",
     "test": "pnpm --filter server test",
     "demo:payout": "pnpm --filter server demo:payout"

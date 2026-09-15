@@ -60,14 +60,19 @@ export type PayoutSetup = {
   payoutsEnabled: boolean;
   identityDue: boolean;
   bankLinked: boolean;
+  instantEligible: boolean;
 };
 
 export type WalletView = {
   availableCents: number;
   pendingCents: number;
+  spentCents: number;
+  earnedCents: number;
+  withdrawnCents: number;
   payoutsEnabled: boolean;
   identityDue: boolean;
   bankLinked: boolean;
+  instantEligible: boolean;
   hasConnectAccount: boolean;
   stripeConfigured: boolean;
   publishableKey: string | null;

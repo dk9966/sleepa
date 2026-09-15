@@ -21,6 +21,7 @@ export type PayoutSetup = {
   payoutsEnabled: boolean;
   identityDue: boolean;
   bankLinked: boolean;
+  instantEligible: boolean;
 };
 
 const PROFILE_FIELDS = new Set([

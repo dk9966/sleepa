@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import Stripe from "stripe";
 import { db } from "../db/index.js";
 import { users, wallets, walletTxns } from "../db/schema.js";
@@ -16,6 +16,14 @@ import {
   MIN_WITHDRAW_CENTS,
   walletMovementTotals,
 } from "./walletAmounts.js";
+import {
+  hasPayoutDestination,
+  instantPayoutDestination,
+  instantPayoutFailure,
+  pickInstantPayout,
+  takeChargeSources,
+  type ChargeSlice,
+} from "./walletInstant.js";
 import { profileFieldsDue, splitDisplayName, type PayoutSetup } from "./walletPayouts.js";
 
 export type { PayoutSetup } from "./walletPayouts.js";
@@ -79,6 +87,7 @@ export async function getWalletView(userId: string, clientIp = "") {
     payoutsEnabled: false,
     identityDue: false,
     bankLinked: false,
+    instantEligible: false,
   }));
   await voidAbandonedDeposits(userId).catch(() => undefined);
   const wallet = await ensureWallet(userId);
@@ -124,6 +133,7 @@ export async function getWalletView(userId: string, clientIp = "") {
     payoutsEnabled: setup.payoutsEnabled,
     identityDue: setup.identityDue,
     bankLinked: setup.bankLinked,
+    instantEligible: setup.instantEligible,
     hasConnectAccount: Boolean(wallet.stripeConnectAccountId),
     stripeConfigured,
     publishableKey: env.STRIPE_PUBLISHABLE_KEY || null,
@@ -168,7 +178,7 @@ async function voidAbandonedDeposits(userId: string) {
     if (txn.stripePaymentIntentId && stripe) {
       const intent = await stripe.paymentIntents.retrieve(txn.stripePaymentIntentId);
       if (intent.status === "succeeded") {
-        await applyDepositSucceeded(intent.id, intent.amount, userId);
+        await applyDepositSucceeded(intent.id, intent.amount, userId, chargeIdFromIntent(intent));
         continue;
       }
     }
@@ -195,14 +205,22 @@ export async function confirmDeposit(userId: string, paymentIntentId: string) {
   if (intent.status !== "succeeded") {
     throw new HttpError(409, "Payment is not complete yet");
   }
-  await applyDepositSucceeded(intent.id, intent.amount, userId);
+  await applyDepositSucceeded(intent.id, intent.amount, userId, chargeIdFromIntent(intent));
   return getWalletView(userId);
+}
+
+function chargeIdFromIntent(intent: Stripe.PaymentIntent) {
+  if (typeof intent.latest_charge === "string") {
+    return intent.latest_charge;
+  }
+  return intent.latest_charge?.id ?? null;
 }
 
 export async function applyDepositSucceeded(
   paymentIntentId: string,
   amountCents: number,
-  userId: string
+  userId: string,
+  chargeId?: string | null
 ) {
   await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -212,13 +230,23 @@ export async function applyDepositSucceeded(
       .limit(1);
 
     if (existing?.status === "posted") {
+      if (chargeId && !existing.stripeChargeId) {
+        await tx
+          .update(walletTxns)
+          .set({ stripeChargeId: chargeId })
+          .where(eq(walletTxns.id, existing.id));
+      }
       return;
     }
 
     if (existing) {
       await tx
         .update(walletTxns)
-        .set({ status: "posted", amountCents })
+        .set({
+          status: "posted",
+          amountCents,
+          stripeChargeId: chargeId ?? existing.stripeChargeId,
+        })
         .where(eq(walletTxns.id, existing.id));
     } else {
       await tx.insert(walletTxns).values({
@@ -227,6 +255,7 @@ export async function applyDepositSucceeded(
         status: "posted",
         amountCents,
         stripePaymentIntentId: paymentIntentId,
+        stripeChargeId: chargeId,
       });
     }
 
@@ -361,6 +390,11 @@ function stripeMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+async function platformAvailableUsd(stripe: Stripe) {
+  const balance = await stripe.balance.retrieve();
+  return balance.available.find((item) => item.currency === "usd")?.amount ?? 0;
+}
+
 export async function createBankLinkSession(userId: string, email: string, name: string) {
   const wallet = await ensureRecipientAccount(userId, email, name);
   const stripe = requireStripe();
@@ -433,8 +467,44 @@ export async function confirmBankLink(userId: string, setupIntentId: string, cli
     email: user?.email ?? "",
     ip: clientIp,
   }).catch(() => undefined);
+  await setManualPayouts(wallet.stripeConnectAccountId).catch(() => undefined);
 
   return getWalletView(userId, clientIp);
+}
+
+export async function confirmPayoutCard(userId: string, token: string, clientIp = "") {
+  if (!token.startsWith("tok_")) {
+    throw new HttpError(400, "Card token is missing");
+  }
+  const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  const wallet = await ensureRecipientAccount(userId, user?.email ?? "", user?.name ?? "");
+  if (!wallet.stripeConnectAccountId) {
+    throw new HttpError(400, "Add a debit card before cashing out");
+  }
+
+  try {
+    await requireStripe().accounts.createExternalAccount(wallet.stripeConnectAccountId, {
+      external_account: token,
+      default_for_currency: true,
+    });
+  } catch (error) {
+    throw new HttpError(502, stripeMessage(error, "Could not save your debit card"));
+  }
+
+  await completeRecipientProfile(wallet.stripeConnectAccountId, {
+    name: user?.name ?? "",
+    email: user?.email ?? "",
+    ip: clientIp,
+  }).catch(() => undefined);
+  await setManualPayouts(wallet.stripeConnectAccountId).catch(() => undefined);
+
+  return getWalletView(userId, clientIp);
+}
+
+async function setManualPayouts(accountId: string) {
+  await requireStripe().accounts.update(accountId, {
+    settings: { payouts: { schedule: { interval: "manual" } } },
+  });
 }
 
 function identityFieldsDue(account: Stripe.Account) {
@@ -486,14 +556,15 @@ async function completeRecipientProfile(
 export async function getPayoutSetup(userId: string, clientIp = ""): Promise<PayoutSetup> {
   const wallet = await ensureWallet(userId);
   if (!wallet.stripeConnectAccountId || !stripeConfigured) {
-    return { payoutsEnabled: false, identityDue: false, bankLinked: false };
+    return { payoutsEnabled: false, identityDue: false, bankLinked: false, instantEligible: false };
   }
 
   const stripe = requireStripe();
   let account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
     expand: ["external_accounts"],
   });
-  let bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+  const destinations = account.external_accounts?.data ?? [];
+  let bankLinked = hasPayoutDestination(destinations);
   if (bankLinked && profileFieldsDue(identityFieldsDue(account))) {
     const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     await completeRecipientProfile(wallet.stripeConnectAccountId, {
@@ -504,9 +575,10 @@ export async function getPayoutSetup(userId: string, clientIp = ""): Promise<Pay
     account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
       expand: ["external_accounts"],
     });
-    bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+    bankLinked = hasPayoutDestination(account.external_accounts?.data ?? []);
   }
   const identityDue = !account.payouts_enabled && identityFieldsDue(account).length > 0;
+  const instantEligible = Boolean(instantPayoutDestination(account.external_accounts?.data ?? []));
   const payoutsEnabled = Boolean(account.payouts_enabled) && bankLinked;
   if (payoutsEnabled !== wallet.payoutsEnabled) {
     await db
@@ -514,7 +586,7 @@ export async function getPayoutSetup(userId: string, clientIp = ""): Promise<Pay
       .set({ payoutsEnabled, updatedAt: new Date() })
       .where(eq(wallets.userId, userId));
   }
-  return { payoutsEnabled, identityDue, bankLinked };
+  return { payoutsEnabled, identityDue, bankLinked, instantEligible };
 }
 
 export async function refreshPayoutsEnabled(userId: string) {
@@ -578,7 +650,41 @@ export async function withdraw(userId: string, amountCents: number) {
     throw new HttpError(400, "Link a bank account before cashing out");
   }
 
+  const account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
+    expand: ["external_accounts"],
+  });
+  const destination = instantPayoutDestination(account.external_accounts?.data ?? []);
+
+  await backfillChargeIds(stripe);
+
+  let slices: ChargeSlice[] = [];
+  let remainder = 0;
   const txnId = await db.transaction(async (tx) => {
+    const funders = await tx
+      .select()
+      .from(walletTxns)
+      .where(
+        and(
+          eq(walletTxns.status, "posted"),
+          or(eq(walletTxns.kind, "deposit"), eq(walletTxns.kind, "transfer_out")),
+          isNotNull(walletTxns.stripeChargeId)
+        )
+      )
+      .orderBy(asc(walletTxns.createdAt))
+      .for("update");
+
+    const allocated = takeChargeSources(
+      funders.map((row) => ({
+        id: row.id,
+        chargeId: row.stripeChargeId!,
+        amountCents: Math.abs(row.amountCents),
+        usedCents: row.stripeChargeUsedCents,
+      })),
+      amountCents
+    );
+    slices = allocated.slices;
+    remainder = allocated.remainder;
+
     const [updated] = await tx
       .update(wallets)
       .set({
@@ -597,6 +703,15 @@ export async function withdraw(userId: string, amountCents: number) {
       });
     }
 
+    for (const slice of slices) {
+      await tx
+        .update(walletTxns)
+        .set({
+          stripeChargeUsedCents: sql`${walletTxns.stripeChargeUsedCents} + ${slice.amount}`,
+        })
+        .where(eq(walletTxns.id, slice.id));
+    }
+
     const [txn] = await tx
       .insert(walletTxns)
       .values({
@@ -609,17 +724,44 @@ export async function withdraw(userId: string, amountCents: number) {
     return txn.id;
   });
 
+  if (remainder > 0) {
+    const available = await platformAvailableUsd(stripe);
+    if (available < remainder) {
+      await rollbackWithdraw(userId, txnId, amountCents, slices);
+      throw new HttpError(
+        409,
+        "Card deposits can cash out instantly. This amount still needs settled Stripe funds. Your balance is still in your wallet."
+      );
+    }
+  }
+
   try {
-    const transfer = await stripe.transfers.create({
-      amount: amountCents,
-      currency: "usd",
-      destination: wallet.stripeConnectAccountId,
-      metadata: { userId, walletTxnId: txnId },
+    const { transfer, created, payoutAmount } = await sendInstantPayout({
+      stripe,
+      userId,
+      txnId,
+      amountCents,
+      connectId: wallet.stripeConnectAccountId,
+      destination,
+      slices,
     });
-    const created = await stripe.payouts.create(
-      { amount: amountCents, currency: "usd", metadata: { userId, walletTxnId: txnId } },
-      { stripeAccount: wallet.stripeConnectAccountId }
-    );
+    if (payoutAmount < amountCents) {
+      const leftover = amountCents - payoutAmount;
+      await db.transaction(async (tx) => {
+        await tx
+          .update(wallets)
+          .set({
+            availableCents: sql`${wallets.availableCents} + ${leftover}`,
+            pendingCents: sql`GREATEST(${wallets.pendingCents} - ${leftover}, 0)`,
+            updatedAt: new Date(),
+          })
+          .where(eq(wallets.userId, userId));
+        await tx
+          .update(walletTxns)
+          .set({ amountCents: -payoutAmount })
+          .where(eq(walletTxns.id, txnId));
+      });
+    }
     await db
       .update(walletTxns)
       .set({ stripeTransferId: transfer.id, stripePayoutId: created.id })
@@ -630,24 +772,131 @@ export async function withdraw(userId: string, amountCents: number) {
       await applyPayoutResult(created.id, false);
     }
   } catch (error) {
-    await db.transaction(async (tx) => {
-      await tx
-        .update(wallets)
-        .set({
-          availableCents: sql`${wallets.availableCents} + ${amountCents}`,
-          pendingCents: sql`GREATEST(${wallets.pendingCents} - ${amountCents}, 0)`,
-          updatedAt: new Date(),
-        })
-        .where(eq(wallets.userId, userId));
-      await tx
-        .update(walletTxns)
-        .set({ status: "failed" })
-        .where(eq(walletTxns.id, txnId));
-    });
-    throw new HttpError(502, "Cash out failed. Your balance was put back.");
+    await rollbackWithdraw(userId, txnId, amountCents, slices);
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    throw new HttpError(
+      502,
+      instantPayoutFailure(stripeMessage(error, "Cash out failed. Your balance was put back."))
+    );
   }
 
   return { ok: true, status: "pending" as const };
+}
+
+async function backfillChargeIds(stripe: Stripe) {
+  const rows = await db
+    .select()
+    .from(walletTxns)
+    .where(
+      and(
+        eq(walletTxns.status, "posted"),
+        or(eq(walletTxns.kind, "deposit"), eq(walletTxns.kind, "transfer_out")),
+        isNull(walletTxns.stripeChargeId),
+        isNotNull(walletTxns.stripePaymentIntentId)
+      )
+    );
+  for (const row of rows) {
+    const intent = await stripe.paymentIntents.retrieve(row.stripePaymentIntentId!);
+    const chargeId = chargeIdFromIntent(intent);
+    if (chargeId) {
+      await db.update(walletTxns).set({ stripeChargeId: chargeId }).where(eq(walletTxns.id, row.id));
+    }
+  }
+}
+
+async function sendInstantPayout(input: {
+  stripe: Stripe;
+  userId: string;
+  txnId: string;
+  amountCents: number;
+  connectId: string;
+  destination: string | null;
+  slices: ChargeSlice[];
+}) {
+  const transferIds: string[] = [];
+  const sourced = input.slices.reduce((sum, slice) => sum + slice.amount, 0);
+  const remainder = input.amountCents - sourced;
+  try {
+    for (const slice of input.slices) {
+      const transfer = await input.stripe.transfers.create({
+        amount: slice.amount,
+        currency: "usd",
+        destination: input.connectId,
+        source_transaction: slice.chargeId,
+        metadata: { userId: input.userId, walletTxnId: input.txnId },
+      });
+      transferIds.push(transfer.id);
+    }
+    if (remainder > 0) {
+      const transfer = await input.stripe.transfers.create({
+        amount: remainder,
+        currency: "usd",
+        destination: input.connectId,
+        metadata: { userId: input.userId, walletTxnId: input.txnId },
+      });
+      transferIds.push(transfer.id);
+    }
+    const balance = await input.stripe.balance.retrieve(
+      { expand: ["instant_available.net_available"] },
+      { stripeAccount: input.connectId }
+    );
+    const plan = pickInstantPayout(
+      balance.instant_available ?? [],
+      input.amountCents,
+      input.destination
+    );
+    if (!plan || plan.amount <= 0) {
+      throw new HttpError(
+        409,
+        "Instant cash-out isn’t available for this payout method yet. Add a debit card. Your balance is still in your wallet."
+      );
+    }
+    const created = await input.stripe.payouts.create(
+      {
+        amount: plan.amount,
+        currency: "usd",
+        method: "instant",
+        ...(plan.destination ? { destination: plan.destination } : {}),
+        metadata: { userId: input.userId, walletTxnId: input.txnId },
+      },
+      { stripeAccount: input.connectId }
+    );
+    return { transfer: { id: transferIds[0] ?? "" }, created, payoutAmount: plan.amount };
+  } catch (error) {
+    for (const id of transferIds) {
+      await input.stripe.transfers.createReversal(id).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+async function rollbackWithdraw(
+  userId: string,
+  txnId: string,
+  amountCents: number,
+  slices: ChargeSlice[]
+) {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(wallets)
+      .set({
+        availableCents: sql`${wallets.availableCents} + ${amountCents}`,
+        pendingCents: sql`GREATEST(${wallets.pendingCents} - ${amountCents}, 0)`,
+        updatedAt: new Date(),
+      })
+      .where(eq(wallets.userId, userId));
+    for (const slice of slices) {
+      await tx
+        .update(walletTxns)
+        .set({
+          stripeChargeUsedCents: sql`GREATEST(${walletTxns.stripeChargeUsedCents} - ${slice.amount}, 0)`,
+        })
+        .where(eq(walletTxns.id, slice.id));
+    }
+    await tx.update(walletTxns).set({ status: "failed" }).where(eq(walletTxns.id, txnId));
+  });
 }
 
 async function requirePayee(fromUserId: string, toUserId: string) {
@@ -778,6 +1027,7 @@ export async function applyCardTransferSucceeded(intent: Stripe.PaymentIntent) {
   const fromUserId = intent.metadata?.fromUserId;
   const toUserId = intent.metadata?.toUserId;
   const amountCents = intent.amount;
+  const chargeId = chargeIdFromIntent(intent);
   if (!fromUserId || !toUserId || !amountCents) {
     return;
   }
@@ -792,6 +1042,12 @@ export async function applyCardTransferSucceeded(intent: Stripe.PaymentIntent) {
         .where(eq(walletTxns.stripePaymentIntentId, intent.id))
         .limit(1);
       if (existing) {
+        if (chargeId && !existing.stripeChargeId) {
+          await tx
+            .update(walletTxns)
+            .set({ stripeChargeId: chargeId })
+            .where(eq(walletTxns.id, existing.id));
+        }
         return;
       }
 
@@ -811,6 +1067,7 @@ export async function applyCardTransferSucceeded(intent: Stripe.PaymentIntent) {
           amountCents: -amountCents,
           counterpartyUserId: toUserId,
           stripePaymentIntentId: intent.id,
+          stripeChargeId: chargeId,
         },
         {
           userId: toUserId,
@@ -883,7 +1140,7 @@ export async function handleStripeEvent(event: Stripe.Event) {
     }
     const userId = intent.metadata?.userId;
     if (userId && intent.amount) {
-      await applyDepositSucceeded(intent.id, intent.amount, userId);
+      await applyDepositSucceeded(intent.id, intent.amount, userId, chargeIdFromIntent(intent));
     }
     return;
   }

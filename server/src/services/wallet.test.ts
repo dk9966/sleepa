@@ -11,6 +11,13 @@ import {
   walletMovementTotals,
 } from "./walletAmounts.js";
 import { identityRequirementsDue, recipientCanReceive, splitDisplayName } from "./walletPayouts.js";
+import {
+  hasPayoutDestination,
+  instantPayoutDestination,
+  instantPayoutFailure,
+  pickInstantPayout,
+  takeChargeSources,
+} from "./walletInstant.js";
 import { HttpError } from "../lib/http.js";
 
 describe("wallet amounts", () => {
@@ -135,5 +142,73 @@ describe("payout readiness", () => {
         },
       })
     ).toBe(false);
+  });
+});
+
+describe("instant cash-out sources", () => {
+  it("covers a cash out from one card charge", () => {
+    expect(
+      takeChargeSources([{ id: "d1", chargeId: "ch_1", amountCents: 1000, usedCents: 0 }], 500)
+    ).toEqual({ slices: [{ id: "d1", chargeId: "ch_1", amount: 500 }], remainder: 0 });
+  });
+
+  it("splits across charges", () => {
+    expect(
+      takeChargeSources(
+        [
+          { id: "d1", chargeId: "ch_1", amountCents: 400, usedCents: 0 },
+          { id: "d2", chargeId: "ch_2", amountCents: 800, usedCents: 100 },
+        ],
+        900
+      )
+    ).toEqual({
+      slices: [
+        { id: "d1", chargeId: "ch_1", amount: 400 },
+        { id: "d2", chargeId: "ch_2", amount: 500 },
+      ],
+      remainder: 0,
+    });
+  });
+
+  it("leaves remainder when charges run out", () => {
+    expect(
+      takeChargeSources([{ id: "d1", chargeId: "ch_1", amountCents: 300, usedCents: 0 }], 1000)
+    ).toEqual({ slices: [{ id: "d1", chargeId: "ch_1", amount: 300 }], remainder: 700 });
+  });
+
+  it("picks an Instant-capable bank or card", () => {
+    expect(
+      instantPayoutDestination([
+        { id: "ba_standard", available_payout_methods: ["standard"] },
+        { id: "card_instant", available_payout_methods: ["standard", "instant"] },
+      ])
+    ).toBe("card_instant");
+  });
+
+  it("treats a debit card as a payout destination", () => {
+    expect(hasPayoutDestination([{ object: "card" }])).toBe(true);
+    expect(hasPayoutDestination([{ object: "bank_account", deleted: true }])).toBe(false);
+  });
+
+  it("explains Instant destination failures", () => {
+    expect(instantPayoutFailure("Cannot currently make Instant Payouts to this destination")).toMatch(
+      /debit card/i
+    );
+  });
+
+  it("uses Instant net_available after platform pricing", () => {
+    expect(
+      pickInstantPayout(
+        [
+          {
+            currency: "usd",
+            amount: 1000,
+            net_available: [{ amount: 1000, destination: "ba_instant" }],
+          },
+        ],
+        1000,
+        null
+      )
+    ).toEqual({ amount: 1000, destination: "ba_instant" });
   });
 });

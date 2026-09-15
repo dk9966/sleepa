@@ -8,9 +8,12 @@ import net from "node:net";
 
 const require = createRequire(import.meta.url);
 const { lanIPv4 } = require("./lan-host.cjs");
+const { hostedApiUrl } = require("./hosted-api.cjs");
+const { readEnvFile } = require("./env-file.cjs");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rebuild = process.argv.includes("--build");
+const hosted = process.argv.includes("--hosted");
 const lanHost = lanIPv4();
 
 function portOpen(port) {
@@ -174,11 +177,46 @@ async function ensureApi() {
   await waitForHttp("http://127.0.0.1:4000/health", 20_000);
 }
 
+function stripePublishableKey() {
+  return (
+    process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ||
+    readEnvFile(join(root, "mobile/.env")).EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ||
+    readEnvFile(join(root, ".env")).STRIPE_PUBLISHABLE_KEY ||
+    ""
+  );
+}
+
+function hostedStripePublishableKey() {
+  const key =
+    process.env.EXPO_PUBLIC_STRIPE_LIVE_PUBLISHABLE_KEY ||
+    readEnvFile(join(root, ".env")).STRIPE_LIVE_PUBLISHABLE_KEY ||
+    "";
+  if (!key.startsWith("pk_live_")) {
+    throw new Error(
+      "Set STRIPE_LIVE_PUBLISHABLE_KEY=pk_live_... in the root .env for pnpm phone:hosted. Leave STRIPE_PUBLISHABLE_KEY as pk_test_... so this Mac stays on test money."
+    );
+  }
+  return key;
+}
+
 function metroEnv() {
   const env = { ...process.env };
   if (lanHost) {
     env.REACT_NATIVE_PACKAGER_HOSTNAME = lanHost;
   }
+  const stripeKey = stripePublishableKey();
+  if (stripeKey) {
+    env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY = stripeKey;
+  }
+  return env;
+}
+
+function hostedEnv() {
+  const env = metroEnv();
+  env.NODE_ENV = "production";
+  env.EXPO_PUBLIC_API_URL = hostedApiUrl;
+  env.EXPO_PUBLIC_HOSTED_API_URL = hostedApiUrl;
+  env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY = hostedStripePublishableKey();
   return env;
 }
 
@@ -208,7 +246,27 @@ function putAppOnPhone() {
   installAndLaunch(device.ident, app);
 }
 
+async function buildHosted() {
+  const device = pairedIPhone();
+  if (!device?.udid) {
+    throw new Error("No paired iPhone. Plug it in, unlock it, and trust this Mac.");
+  }
+  console.log(`Building a Release app against ${hostedApiUrl}`);
+  const build = run(
+    "pnpm",
+    ["--filter", "mobile", "exec", "expo", "run:ios", "--device", device.udid, "--configuration", "Release"],
+    { env: hostedEnv() }
+  );
+  await waitChild(build);
+  console.log(`Sleepa on the phone talks to ${hostedApiUrl}. For local again: pnpm phone:build`);
+}
+
 async function main() {
+  if (hosted) {
+    await buildHosted();
+    return;
+  }
+
   if (!lanHost) {
     console.warn("No LAN IPv4 found. Connect this Mac to Wi‑Fi.");
   } else {
