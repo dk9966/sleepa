@@ -47,6 +47,11 @@ describe("wallet amounts", () => {
     }
   });
 
+  it("accepts a $5 or $8 cash out", () => {
+    expect(() => assertWithdrawAmount(500, 1000, true)).not.toThrow();
+    expect(() => assertWithdrawAmount(800, 1000, true)).not.toThrow();
+  });
+
   it("accepts a $1 wallet send", () => {
     expect(() => assertTransferAmount(MIN_TRANSFER_CENTS, "wallet")).not.toThrow();
   });

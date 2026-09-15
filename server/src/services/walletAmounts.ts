@@ -2,7 +2,7 @@ import { HttpError } from "../lib/http.js";
 
 export const MIN_DEPOSIT_CENTS = 500;
 export const MAX_DEPOSIT_CENTS = 50_000;
-export const MIN_WITHDRAW_CENTS = 1_000;
+export const MIN_WITHDRAW_CENTS = 100;
 export const MIN_TRANSFER_CENTS = 100;
 export const MIN_CARD_TRANSFER_CENTS = MIN_DEPOSIT_CENTS;
 export const MAX_TRANSFER_CENTS = MAX_DEPOSIT_CENTS;
@@ -22,7 +22,7 @@ export function assertWithdrawAmount(
     throw new HttpError(400, "Link a bank account before cashing out");
   }
   if (!Number.isInteger(cents) || cents < MIN_WITHDRAW_CENTS) {
-    throw new HttpError(400, "Cash out at least $10");
+    throw new HttpError(400, "Cash out at least $1");
   }
   if (cents > availableCents) {
     throw new HttpError(402, "Not enough in your wallet", {
