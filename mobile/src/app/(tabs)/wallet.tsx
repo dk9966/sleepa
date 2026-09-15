@@ -333,7 +333,11 @@ export default function WalletScreen() {
         </>
       ) : (
         <Button
-          label={wallet?.identityDue ? "Finish payout setup" : "Connect your bank"}
+          label={
+            wallet?.identityDue || (wallet?.bankLinked && !wallet.payoutsEnabled)
+              ? "Finish payout setup"
+              : "Connect your bank"
+          }
           onPress={() => router.push("/wallet/connect")}
           variant="ghost"
         />

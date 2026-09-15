@@ -15,12 +15,7 @@ import {
   MIN_TRANSFER_CENTS,
   MIN_WITHDRAW_CENTS,
 } from "./walletAmounts.js";
-import {
-  identityRequirementsDue,
-  recipientCanReceive,
-  type PayoutSetup,
-  type RecipientAccount,
-} from "./walletPayouts.js";
+import { type PayoutSetup } from "./walletPayouts.js";
 
 export type { PayoutSetup } from "./walletPayouts.js";
 export {
@@ -418,10 +413,12 @@ export async function confirmBankLink(userId: string, setupIntentId: string) {
   return getWalletView(userId);
 }
 
-async function hasPayoutBank(accountId: string) {
-  const stripe = requireStripe();
-  const account = await stripe.accounts.retrieve(accountId);
-  return (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+function identityFieldsDue(account: Stripe.Account) {
+  const due = [
+    ...(account.requirements?.currently_due ?? []),
+    ...(account.requirements?.past_due ?? []),
+  ];
+  return due.filter((field) => field !== "external_account");
 }
 
 export async function getPayoutSetup(userId: string): Promise<PayoutSetup> {
@@ -431,14 +428,12 @@ export async function getPayoutSetup(userId: string): Promise<PayoutSetup> {
   }
 
   const stripe = requireStripe();
-  const account = await stripe.v2.core.accounts.retrieve(wallet.stripeConnectAccountId, {
-    include: ["configuration.recipient", "requirements"],
+  const account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
+    expand: ["external_accounts"],
   });
-  const recipient = account as RecipientAccount;
-  const canReceive = recipientCanReceive(recipient);
-  const bankLinked = await hasPayoutBank(wallet.stripeConnectAccountId);
-  const identityDue = !canReceive && identityRequirementsDue(recipient);
-  const payoutsEnabled = canReceive && bankLinked;
+  const bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+  const identityDue = !account.payouts_enabled && identityFieldsDue(account).length > 0;
+  const payoutsEnabled = Boolean(account.payouts_enabled) && bankLinked;
   if (payoutsEnabled !== wallet.payoutsEnabled) {
     await db
       .update(wallets)

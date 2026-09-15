@@ -123,7 +123,7 @@ export default function WalletConnectScreen() {
         {!setup
           ? "Checking what Stripe still needs."
           : identityDue
-            ? "Stripe needs your name, address, and the last four of your SSN before we can send money to your bank."
+            ? "Stripe still needs your name and agreement before it will send cash-outs. The test bank is already linked."
             : "Pick Chase, Bank of America, or another bank and sign in there. We never see your password or routing numbers."}
       </Text>
       {error ? <Text style={styles.connect__error}>{error}</Text> : null}
