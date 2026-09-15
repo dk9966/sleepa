@@ -13,8 +13,8 @@ export default function LegalScreen() {
         no extra charge for missing. If nobody finishes, entry fees are returned to wallets.
       </Text>
       <Text style={styles.legal__body}>
-        You must be 18 or older. Money is held by Stripe on Sleepa’s behalf. Cash-outs go Instant to
-        a US bank or debit card, usually within 30 minutes. Sleepa is not a casino and does not offer
+        You must be 18 or older. Money is held by Stripe on Sleepa’s behalf. Cash-outs go to a US
+        bank over ACH in 2–3 business days. Sleepa is not a casino and does not offer
         games of chance.
       </Text>
       <Text style={styles.legal__body}>

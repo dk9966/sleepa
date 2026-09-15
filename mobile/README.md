@@ -1,6 +1,6 @@
 # Sleepa iOS app
 
-Expo React Native client for Sleepa. Sign in with email, Apple, or Google. Entry fees come from an in-app Stripe wallet. Cash-out is Instant.
+Expo React Native client for Sleepa. Sign in with email, Apple, or Google. Entry fees come from an in-app Stripe wallet. Cash-out is ACH.
 
 This is not Expo Go. Apple Pay, Sign in with Apple, and Stripe need a dev client:
 

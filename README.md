@@ -1,6 +1,6 @@
 # Sleepa
 
-Friends join a sleep event, pay an entry fee from an in-app wallet, and try to hit Oura goals that night (or over several nights). Everyone who finishes splits the pot. Miss a night and you don’t qualify. Money is held by Stripe; cash-out is Instant to a US bank or debit card.
+Friends join a sleep event, pay an entry fee from an in-app wallet, and try to hit Oura goals that night (or over several nights). Everyone who finishes splits the pot. Miss a night and you don’t qualify. Money is held by Stripe; cash-out is ACH to a US bank (2–3 business days). Instant Payouts come later, once Stripe raises the platform’s daily Instant volume.
 
 ## Run it
 
@@ -161,7 +161,7 @@ Google Sign-In uses `GOOGLE_CLIENT_ID` on the server and `EXPO_PUBLIC_GOOGLE_IOS
 3. Hit every checked goal, every night, and you split the pool with the other finishers.
 4. Miss a night (or no data after 2pm) and you don’t qualify.
 5. If nobody finishes, entry fees return to wallets.
-6. Cash out Instant to a linked US bank or debit card (usually within 30 minutes).
+6. Cash out to a linked US bank over ACH (2–3 business days). Sleepa pays this from a Stripe float so users do not wait for card settlement.
 
 ## Production (Railway + live money)
 
@@ -233,12 +233,14 @@ Prove deposit / bank / cash-out locally with test keys (`pnpm phone`). Railway s
    - Upload the `.cer` to **live** Stripe
    - Do not commit `stripe/apple_pay.cer`
 8. [Go-live checklist](https://docs.stripe.com/get-started/checklist/go-live.md)
-9. Instant cash-out: [Instant Payouts eligibility](https://dashboard.stripe.com/payouts/instant_payouts_eligibility), [allow debit cards](https://dashboard.stripe.com/settings/connect/payouts/external_accounts) on Connect payouts, and [manual platform payouts](https://dashboard.stripe.com/settings/payouts) so settled funds are not swept to the company bank.
+9. Cash-out float: keep [manual platform payouts](https://dashboard.stripe.com/settings/payouts) so settled funds are not swept to the company bank. Then [Add funds](https://dashboard.stripe.com/balance/overview) so **Available** USD covers cash-outs. Users get standard ACH in 2–3 business days. Instant Payouts stay off until Stripe raises daily volume.
+
+US top-up timing (wait until the amount is **Available**, not Pending): ACH credit ~1–3 days, wire ~1–5 days, ACH debit ~5 days. First top-ups can take longer. Only admins with 2FA can add funds.
 
 ### First real money (founder only)
 
 1. Release build pointed at Railway with **live** keys.
 2. Deposit $10 with Apple Pay. Confirm the ledger and a live PaymentIntent in the Dashboard.
 3. Finish identity + connect your own US bank.
-4. Cash out $10 Instant. Confirm pending in History, then the bank credit, usually within 30 minutes.
+4. Top up Stripe **Available** (float), wait until that amount shows as Available, then cash out. Confirm pending in History, then ACH in 2–3 business days.
 5. Only then let other people use it.

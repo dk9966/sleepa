@@ -55,6 +55,9 @@ export function instantPayoutDestination(
 }
 
 export function instantPayoutFailure(message: string) {
+  if (/daily volume/i.test(message)) {
+    return "Stripe’s Instant cash-out limit for Sleepa is still $0. Your balance is still in your wallet. Ask Stripe Support to raise Instant Payouts daily volume for this platform.";
+  }
   if (/instant/i.test(message) && /eligib|unsupport|cannot|not.?available|method/i.test(message)) {
     return "This payout method can’t take Instant cash-outs yet. Add a debit card. Your balance is still in your wallet.";
   }

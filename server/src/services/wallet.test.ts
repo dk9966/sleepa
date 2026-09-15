@@ -190,6 +190,14 @@ describe("instant cash-out sources", () => {
     expect(hasPayoutDestination([{ object: "bank_account", deleted: true }])).toBe(false);
   });
 
+  it("explains a $0 Instant daily volume cap", () => {
+    expect(
+      instantPayoutFailure(
+        "You have exceeded the daily volume of $0.00 USD for Instant Payouts across connected accounts"
+      )
+    ).toMatch(/daily volume/i);
+  });
+
   it("explains Instant destination failures", () => {
     expect(instantPayoutFailure("Cannot currently make Instant Payouts to this destination")).toMatch(
       /debit card/i

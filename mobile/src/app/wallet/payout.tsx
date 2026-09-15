@@ -1,4 +1,4 @@
-import { CardField, collectBankAccountForSetup, confirmSetupIntent, createToken } from "@stripe/stripe-react-native";
+import { collectBankAccountForSetup, confirmSetupIntent } from "@stripe/stripe-react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -50,7 +50,6 @@ export default function WalletPayoutScreen() {
   const [amount, setAmount] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [cardComplete, setCardComplete] = useState(false);
 
   async function load() {
     const data = await api<WalletView>("/wallet");
@@ -153,32 +152,6 @@ export default function WalletPayoutScreen() {
     }
   }
 
-  async function addDebitCard() {
-    setError("");
-    setBusy(true);
-    try {
-      const created = await createToken({ type: "Card", currency: "usd" });
-      if (created.error) {
-        setError(created.error.message);
-        return;
-      }
-      if (!created.token?.id) {
-        setError("Could not save your debit card");
-        return;
-      }
-      await api("/wallet/payout-card", {
-        method: "POST",
-        body: JSON.stringify({ token: created.token.id }),
-      });
-      setCardComplete(false);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save your debit card");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function cashOut() {
     setError("");
     setBusy(true);
@@ -204,21 +177,16 @@ export default function WalletPayoutScreen() {
     Boolean(wallet?.payoutsEnabled) && selectedCents >= min && selectedCents <= available;
   const bankLinked = wallet?.bankLinked ?? false;
   const ready = Boolean(wallet?.payoutsEnabled);
-  const instantEligible = wallet?.instantEligible ?? false;
-  const showDebitCard = Boolean(wallet?.stripeConfigured) && !instantEligible;
 
-  let methodBody = "Connect a US bank or debit card for Instant cash-out, usually within 30 minutes.";
+  let methodBody = "Connect a US bank. Cash-outs arrive in 2–3 business days.";
   if (!wallet) {
     methodBody = "Checking what Stripe still needs.";
   } else if (!wallet.stripeConfigured) {
     methodBody = "Stripe keys aren’t on this server, so cash-out is off.";
-  } else if (ready && instantEligible) {
-    methodBody = "Connected. Cash-outs Instant to this account, usually within 30 minutes.";
   } else if (ready) {
-    methodBody =
-      "Connected. Cash-out is Instant. If this bank can’t take Instant, add a debit card.";
+    methodBody = "Connected. Cash-outs go to this bank in 2–3 business days.";
   } else if (bankLinked) {
-    methodBody = "Payout method is linked. Cash-out turns on after Stripe finishes checking it.";
+    methodBody = "Bank is linked. Cash-out turns on after Stripe finishes checking it.";
   }
 
   return (
@@ -226,7 +194,7 @@ export default function WalletPayoutScreen() {
       <View style={styles.payout}>
         <Card>
           <Text style={styles.payout__kicker}>Payout method</Text>
-          <Text style={styles.payout__method}>Instant</Text>
+          <Text style={styles.payout__method}>US bank · ACH</Text>
           <Text style={styles.payout__hint}>{methodBody}</Text>
           {wallet?.pendingCents ? (
             <Text style={styles.payout__hint}>
@@ -236,32 +204,6 @@ export default function WalletPayoutScreen() {
           {wallet && wallet.stripeConfigured && !ready && !bankLinked ? (
             <View style={styles.payout__setup}>
               <Button label="Connect your bank" loading={busy} onPress={connectBank} />
-            </View>
-          ) : null}
-          {showDebitCard ? (
-            <View style={styles.payout__setup}>
-              <Text style={styles.payout__hint}>
-                Debit cards are the most reliable Instant destination.
-              </Text>
-              <CardField
-                cardStyle={{
-                  backgroundColor: colors.bg2,
-                  textColor: colors.text,
-                  placeholderColor: colors.muted,
-                  borderColor: colors.line,
-                  borderWidth: 1,
-                  borderRadius: 14,
-                }}
-                onCardChange={(details) => setCardComplete(details.complete)}
-                postalCodeEnabled={false}
-                style={styles.payout__card}
-              />
-              <Button
-                disabled={!cardComplete}
-                label="Add debit card"
-                loading={busy}
-                onPress={addDebitCard}
-              />
             </View>
           ) : null}
         </Card>
@@ -330,10 +272,6 @@ const styles = StyleSheet.create({
   payout__setup: {
     gap: 10,
     marginTop: 14,
-  },
-  payout__card: {
-    height: 50,
-    marginTop: 4,
   },
   payout__error: {
     color: colors.bad,

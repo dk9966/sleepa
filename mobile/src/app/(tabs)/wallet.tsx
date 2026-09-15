@@ -48,7 +48,7 @@ export default function WalletScreen() {
             <Text style={styles.wallet__balance}>{formatCents(available)}</Text>
             {wallet?.pendingCents ? (
               <Text style={styles.wallet__pending}>
-                {formatCents(wallet.pendingCents)} on the way, usually within 30 minutes
+                {formatCents(wallet.pendingCents)} on the way, 2–3 business days
               </Text>
             ) : null}
             <Button
@@ -78,7 +78,7 @@ export default function WalletScreen() {
         <Card>
           <View style={styles.wallet__box}>
             <Text style={styles.wallet__title}>Payout</Text>
-            <Text style={styles.wallet__hint}>Instant cash-out to a US bank or debit card.</Text>
+            <Text style={styles.wallet__hint}>Cash out to a US bank in 2–3 business days.</Text>
             <Button label="Cash out" onPress={() => router.push("/wallet/payout")} variant="ghost" />
           </View>
         </Card>
