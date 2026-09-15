@@ -14,6 +14,7 @@ import {
   MIN_DEPOSIT_CENTS,
   MIN_TRANSFER_CENTS,
   MIN_WITHDRAW_CENTS,
+  walletMovementTotals,
 } from "./walletAmounts.js";
 import { type PayoutSetup } from "./walletPayouts.js";
 
@@ -104,9 +105,22 @@ export async function getWalletView(userId: string) {
     .orderBy(desc(walletTxns.createdAt))
     .limit(50);
 
+  const movements = await db
+    .select({
+      kind: walletTxns.kind,
+      status: walletTxns.status,
+      amountCents: walletTxns.amountCents,
+    })
+    .from(walletTxns)
+    .where(eq(walletTxns.userId, userId));
+  const { spentCents, earnedCents, withdrawnCents } = walletMovementTotals(movements);
+
   return {
     availableCents: wallet.availableCents,
     pendingCents: wallet.pendingCents,
+    spentCents,
+    earnedCents,
+    withdrawnCents,
     payoutsEnabled: setup.payoutsEnabled,
     identityDue: setup.identityDue,
     bankLinked: setup.bankLinked,
@@ -294,31 +308,35 @@ async function platformCanAttachBank(accountId: string) {
 }
 
 async function createRecipientAccount(userId: string, email: string, name: string) {
-  return requireStripe().v2.core.accounts.create({
-    contact_email: email,
-    display_name: name || email,
-    dashboard: "none",
-    defaults: {
-      responsibilities: {
-        fees_collector: "application",
-        losses_collector: "application",
+  try {
+    return await requireStripe().v2.core.accounts.create({
+      contact_email: email,
+      display_name: name || email,
+      dashboard: "none",
+      defaults: {
+        responsibilities: {
+          fees_collector: "application",
+          losses_collector: "application",
+        },
       },
-    },
-    identity: {
-      country: "us",
-      entity_type: "individual",
-    },
-    configuration: {
-      recipient: {
-        capabilities: {
-          stripe_balance: {
-            stripe_transfers: { requested: true },
+      identity: {
+        country: "us",
+        entity_type: "individual",
+      },
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { requested: true },
+            },
           },
         },
       },
-    },
-    metadata: { userId },
-  });
+      metadata: { userId },
+    });
+  } catch (error) {
+    throw new HttpError(502, stripeMessage(error, "Could not start bank link"));
+  }
 }
 
 async function ensureRecipientAccount(userId: string, email: string, name: string) {
@@ -350,7 +368,7 @@ export async function createBankLinkSession(userId: string, email: string, name:
   try {
     intent = await stripe.setupIntents.create({
       customer: wallet.stripeCustomerId!,
-      automatic_payment_methods: { enabled: true },
+      payment_method_types: ["us_bank_account"],
       flow_directions: ["outbound"],
       payment_method_options: {
         us_bank_account: {

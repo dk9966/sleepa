@@ -42,3 +42,33 @@ export function assertTransferAmount(cents: number, source: "wallet" | "card"): 
     );
   }
 }
+
+export function walletMovementTotals(
+  txns: Array<{ kind: string; status: string; amountCents: number }>
+) {
+  let spentCents = 0;
+  let earnedCents = 0;
+  let withdrawnCents = 0;
+  for (const txn of txns) {
+    const counts =
+      txn.status === "posted" || (txn.kind === "withdrawal" && txn.status === "pending");
+    if (!counts) {
+      continue;
+    }
+    switch (txn.kind) {
+      case "entry":
+      case "transfer_out":
+        spentCents += Math.abs(txn.amountCents);
+        break;
+      case "win":
+      case "refund":
+      case "transfer_in":
+        earnedCents += Math.abs(txn.amountCents);
+        break;
+      case "withdrawal":
+        withdrawnCents += Math.abs(txn.amountCents);
+        break;
+    }
+  }
+  return { spentCents, earnedCents, withdrawnCents };
+}

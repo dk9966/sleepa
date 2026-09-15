@@ -8,6 +8,7 @@ import {
   MIN_DEPOSIT_CENTS,
   MIN_TRANSFER_CENTS,
   MIN_WITHDRAW_CENTS,
+  walletMovementTotals,
 } from "./walletAmounts.js";
 import { identityRequirementsDue, recipientCanReceive } from "./walletPayouts.js";
 import { HttpError } from "../lib/http.js";
@@ -57,6 +58,20 @@ describe("wallet amounts", () => {
   it("requires $5 for a card send", () => {
     expect(() => assertTransferAmount(MIN_TRANSFER_CENTS, "card")).toThrow(HttpError);
     expect(() => assertTransferAmount(MIN_CARD_TRANSFER_CENTS, "card")).not.toThrow();
+  });
+});
+
+describe("wallet movement totals", () => {
+  it("splits posted entries, wins, and cash-outs", () => {
+    expect(
+      walletMovementTotals([
+        { kind: "deposit", status: "posted", amountCents: 5000 },
+        { kind: "entry", status: "posted", amountCents: -1000 },
+        { kind: "win", status: "posted", amountCents: 1800 },
+        { kind: "withdrawal", status: "pending", amountCents: -2000 },
+        { kind: "transfer_out", status: "failed", amountCents: -500 },
+      ])
+    ).toEqual({ spentCents: 1000, earnedCents: 1800, withdrawnCents: 2000 });
   });
 });
 
