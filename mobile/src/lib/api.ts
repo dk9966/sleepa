@@ -43,8 +43,18 @@ function bundleScriptURL(): string | undefined {
   return NativeModules.SourceCode?.scriptURL as string | undefined;
 }
 
+function extraConfig(): { devApiHost?: string; hostedApiUrl?: string } {
+  return (Constants.expoConfig?.extra ?? {}) as { devApiHost?: string; hostedApiUrl?: string };
+}
+
+function hostedApiUrl(): string | null {
+  const fromEnv = (process.env.EXPO_PUBLIC_HOSTED_API_URL ?? "").replace(/\/$/, "");
+  const fromExtra = (extraConfig().hostedApiUrl ?? "").replace(/\/$/, "");
+  return fromEnv || fromExtra || null;
+}
+
 function packagerHost(): string | null {
-  const extra = Constants.expoConfig?.extra as { devApiHost?: string } | undefined;
+  const extra = extraConfig();
   const candidates = [
     bundleScriptURL(),
     Constants.expoConfig?.hostUri,
@@ -63,7 +73,7 @@ function packagerHost(): string | null {
 export function getApiUrl(): string {
   const fromEnv = (process.env.EXPO_PUBLIC_API_URL ?? `http://localhost:${API_PORT}`).replace(/\/$/, "");
   if (!__DEV__) {
-    return fromEnv;
+    return hostedApiUrl() || fromEnv;
   }
   const host = packagerHost();
   if (host) {

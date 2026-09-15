@@ -72,7 +72,11 @@ export default function RootLayout() {
             <Stack.Screen name="group/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="legal" options={{ title: "Official Rules" }} />
             <Stack.Screen name="oura/callback" options={{ headerShown: false }} />
-            <Stack.Screen name="wallet/connect" options={{ title: "Connect your bank" }} />
+            <Stack.Screen name="wallet/transactions" options={{ title: "Transactions" }} />
+            <Stack.Screen name="wallet/pay" options={{ title: "Payment" }} />
+            <Stack.Screen name="wallet/payout" options={{ title: "Payout" }} />
+            <Stack.Screen name="wallet/connect" options={{ headerShown: false }} />
+            <Stack.Screen name="stripe-redirect" options={{ headerShown: false }} />
             <Stack.Screen name="+not-found" />
           </Stack>
         </AgeGate>

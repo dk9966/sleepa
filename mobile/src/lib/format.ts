@@ -3,6 +3,32 @@ export function formatCents(cents: number): string {
   return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
 }
 
+export function centsFromUsd(value: string): number {
+  const n = Number(value.trim());
+  if (!Number.isFinite(n) || n <= 0) {
+    return 0;
+  }
+  return Math.round(n * 100);
+}
+
+export function usdFromCents(cents: number): string {
+  const dollars = cents / 100;
+  return Number.isInteger(dollars) ? String(dollars) : dollars.toFixed(2);
+}
+
+export function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function formatScore(score: number | null | undefined): string {
   if (score === null || score === undefined) {
     return "—";

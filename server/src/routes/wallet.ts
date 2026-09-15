@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { requireUser } from "../auth/session.js";
 import { env, publicApiOrigin } from "../env.js";
-import { HttpError } from "../lib/http.js";
+import { HttpError, requestClientIp } from "../lib/http.js";
 import {
   confirmBankLink,
   confirmDeposit,
@@ -24,7 +24,7 @@ export const walletRoutes = new Hono();
 
 walletRoutes.get("/", async (c) => {
   const user = await requireUser(c);
-  return c.json(await getWalletView(user.id));
+  return c.json(await getWalletView(user.id, requestClientIp(c.req.raw.headers)));
 });
 
 walletRoutes.post("/deposit-intent", async (c) => {
@@ -47,12 +47,12 @@ walletRoutes.post("/bank-session", async (c) => {
 walletRoutes.post("/bank-confirm", async (c) => {
   const user = await requireUser(c);
   const body = z.object({ setupIntentId: z.string().min(1) }).parse(await c.req.json());
-  return c.json(await confirmBankLink(user.id, body.setupIntentId));
+  return c.json(await confirmBankLink(user.id, body.setupIntentId, requestClientIp(c.req.raw.headers)));
 });
 
 walletRoutes.post("/connect-status", async (c) => {
   const user = await requireUser(c);
-  return c.json(await getPayoutSetup(user.id));
+  return c.json(await getPayoutSetup(user.id, requestClientIp(c.req.raw.headers)));
 });
 
 walletRoutes.post("/onboarding-link", async (c) => {
@@ -61,11 +61,11 @@ walletRoutes.post("/onboarding-link", async (c) => {
 });
 
 walletRoutes.get("/onboarding-return", (c) => {
-  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/connect`);
+  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/payout`);
 });
 
 walletRoutes.get("/onboarding-refresh", (c) => {
-  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/connect?refresh=1`);
+  return c.redirect(`${env.MOBILE_APP_SCHEME}://wallet/payout?refresh=1`);
 });
 
 walletRoutes.post("/withdraw", async (c) => {

@@ -16,7 +16,7 @@ import {
   MIN_WITHDRAW_CENTS,
   walletMovementTotals,
 } from "./walletAmounts.js";
-import { type PayoutSetup } from "./walletPayouts.js";
+import { profileFieldsDue, splitDisplayName, type PayoutSetup } from "./walletPayouts.js";
 
 export type { PayoutSetup } from "./walletPayouts.js";
 export {
@@ -74,8 +74,8 @@ async function ensureStripeCustomer(userId: string) {
   return updated;
 }
 
-export async function getWalletView(userId: string) {
-  const setup = await getPayoutSetup(userId).catch((): PayoutSetup => ({
+export async function getWalletView(userId: string, clientIp = "") {
+  const setup = await getPayoutSetup(userId, clientIp).catch((): PayoutSetup => ({
     payoutsEnabled: false,
     identityDue: false,
     bankLinked: false,
@@ -394,7 +394,7 @@ export async function createBankLinkSession(userId: string, email: string, name:
   };
 }
 
-export async function confirmBankLink(userId: string, setupIntentId: string) {
+export async function confirmBankLink(userId: string, setupIntentId: string, clientIp = "") {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const wallet = await ensureRecipientAccount(userId, user?.email ?? "", user?.name ?? "");
   if (!wallet.stripeConnectAccountId || !wallet.stripeCustomerId) {
@@ -428,7 +428,13 @@ export async function confirmBankLink(userId: string, setupIntentId: string) {
     throw new HttpError(502, stripeMessage(error, "Could not save your bank"));
   }
 
-  return getWalletView(userId);
+  await completeRecipientProfile(wallet.stripeConnectAccountId, {
+    name: user?.name ?? "",
+    email: user?.email ?? "",
+    ip: clientIp,
+  }).catch(() => undefined);
+
+  return getWalletView(userId, clientIp);
 }
 
 function identityFieldsDue(account: Stripe.Account) {
@@ -439,17 +445,67 @@ function identityFieldsDue(account: Stripe.Account) {
   return due.filter((field) => field !== "external_account");
 }
 
-export async function getPayoutSetup(userId: string): Promise<PayoutSetup> {
+function recipientBusinessUrl() {
+  if (env.CLIENT_URL.startsWith("https://") && !/localhost|127\.0\.0\.1/.test(env.CLIENT_URL)) {
+    return env.CLIENT_URL.replace(/\/$/, "");
+  }
+  if (env.PUBLIC_API_URL.startsWith("https://")) {
+    return env.PUBLIC_API_URL.replace(/\/$/, "");
+  }
+  return "https://github.com/dk9966/sleepa";
+}
+
+async function completeRecipientProfile(
+  accountId: string,
+  input: { name: string; email: string; ip: string }
+) {
+  const { firstName, lastName } = splitDisplayName(input.name, input.email);
+  const ip = input.ip || "127.0.0.1";
+  const payload: Stripe.AccountUpdateParams = {
+    business_profile: { url: recipientBusinessUrl() },
+    individual: {
+      first_name: firstName,
+      last_name: lastName,
+    },
+    tos_acceptance: {
+      date: Math.floor(Date.now() / 1000),
+      ip,
+      service_agreement: "recipient",
+    },
+  };
+  try {
+    await requireStripe().accounts.update(accountId, payload);
+  } catch {
+    await requireStripe().accounts.update(accountId, {
+      ...payload,
+      tos_acceptance: { date: payload.tos_acceptance?.date, ip },
+    });
+  }
+}
+
+export async function getPayoutSetup(userId: string, clientIp = ""): Promise<PayoutSetup> {
   const wallet = await ensureWallet(userId);
   if (!wallet.stripeConnectAccountId || !stripeConfigured) {
     return { payoutsEnabled: false, identityDue: false, bankLinked: false };
   }
 
   const stripe = requireStripe();
-  const account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
+  let account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
     expand: ["external_accounts"],
   });
-  const bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+  let bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+  if (bankLinked && profileFieldsDue(identityFieldsDue(account))) {
+    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    await completeRecipientProfile(wallet.stripeConnectAccountId, {
+      name: user?.name ?? "",
+      email: user?.email ?? "",
+      ip: clientIp,
+    }).catch(() => undefined);
+    account = await stripe.accounts.retrieve(wallet.stripeConnectAccountId, {
+      expand: ["external_accounts"],
+    });
+    bankLinked = (account.external_accounts?.data ?? []).some((item) => item.object === "bank_account");
+  }
   const identityDue = !account.payouts_enabled && identityFieldsDue(account).length > 0;
   const payoutsEnabled = Boolean(account.payouts_enabled) && bankLinked;
   if (payoutsEnabled !== wallet.payoutsEnabled) {

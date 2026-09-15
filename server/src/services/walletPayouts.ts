@@ -23,6 +23,33 @@ export type PayoutSetup = {
   bankLinked: boolean;
 };
 
+const PROFILE_FIELDS = new Set([
+  "business_profile.url",
+  "individual.first_name",
+  "individual.last_name",
+  "individual.email",
+  "tos_acceptance.date",
+  "tos_acceptance.ip",
+  "tos_acceptance.service_agreement",
+]);
+
+export function splitDisplayName(name: string, email: string) {
+  const cleaned = name.trim().replace(/\s+/g, " ");
+  if (!cleaned) {
+    const local = email.split("@")[0]?.trim() || "Member";
+    return { firstName: local, lastName: local };
+  }
+  const parts = cleaned.split(" ");
+  if (parts.length === 1) {
+    return { firstName: parts[0], lastName: parts[0] };
+  }
+  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
+}
+
+export function profileFieldsDue(fields: string[]) {
+  return fields.some((field) => PROFILE_FIELDS.has(field));
+}
+
 export function recipientCanReceive(account: RecipientAccount): boolean {
   const transfers = account.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status;
   const payouts = account.configuration?.recipient?.capabilities?.stripe_balance?.payouts?.status;

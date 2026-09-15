@@ -10,7 +10,7 @@ import {
   MIN_WITHDRAW_CENTS,
   walletMovementTotals,
 } from "./walletAmounts.js";
-import { identityRequirementsDue, recipientCanReceive } from "./walletPayouts.js";
+import { identityRequirementsDue, recipientCanReceive, splitDisplayName } from "./walletPayouts.js";
 import { HttpError } from "../lib/http.js";
 
 describe("wallet amounts", () => {
@@ -101,6 +101,20 @@ describe("payout readiness", () => {
         },
       })
     ).toBe(true);
+  });
+
+  it("splits a full name", () => {
+    expect(splitDisplayName("Daniel Ku", "a@b.com")).toEqual({
+      firstName: "Daniel",
+      lastName: "Ku",
+    });
+  });
+
+  it("reuses a single name when there is no last name", () => {
+    expect(splitDisplayName("Daniel", "a@b.com")).toEqual({
+      firstName: "Daniel",
+      lastName: "Daniel",
+    });
   });
 
   it("does not ask for identity after transfers are active", () => {

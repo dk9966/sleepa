@@ -9,6 +9,14 @@ export class HttpError extends Error {
   }
 }
 
+export function requestClientIp(headers: { get: (name: string) => string | undefined }) {
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0]?.trim() || "";
+  }
+  return headers.get("x-real-ip")?.trim() || headers.get("cf-connecting-ip")?.trim() || "";
+}
+
 export function parseBody<T>(input: unknown, parse: (value: unknown) => T): T {
   try {
     return parse(input);
