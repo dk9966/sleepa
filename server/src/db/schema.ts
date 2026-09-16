@@ -101,6 +101,7 @@ export const sleepNights = pgTable(
     score: integer("score"),
     totalSleepSeconds: integer("total_sleep_seconds").notNull().default(0),
     bedtimeStart: text("bedtime_start"),
+    bedtimeEnd: text("bedtime_end"),
     valid: boolean("valid").notNull().default(false),
     ouraDailySleepId: text("oura_daily_sleep_id"),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),

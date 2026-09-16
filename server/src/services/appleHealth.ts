@@ -2,12 +2,14 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { appleHealthConnections, sleepNights } from "../db/schema.js";
+import { resolveBedtimeEnd } from "../lib/bedtime.js";
 import { isValidNight } from "../scoring/index.js";
 
 const appleNight = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   totalSleepSeconds: z.number().int().min(0).max(24 * 60 * 60),
   bedtimeStart: z.string().min(1),
+  bedtimeEnd: z.string().min(1).optional(),
 });
 
 export const appleHealthBody = z.object({
@@ -52,6 +54,7 @@ export async function ingestAppleHealthNights(
 
     const totalSleepSeconds = night.totalSleepSeconds;
     const bedtimeStart = night.bedtimeStart;
+    const bedtimeEnd = resolveBedtimeEnd(bedtimeStart, night.bedtimeEnd, totalSleepSeconds);
     const valid = isValidNight(null, totalSleepSeconds);
 
     await db
@@ -62,6 +65,7 @@ export async function ingestAppleHealthNights(
         score: null,
         totalSleepSeconds,
         bedtimeStart,
+        bedtimeEnd,
         valid,
         ouraDailySleepId: null,
         syncedAt: new Date(),
@@ -71,6 +75,7 @@ export async function ingestAppleHealthNights(
         set: {
           totalSleepSeconds,
           bedtimeStart,
+          bedtimeEnd,
           valid,
           syncedAt: new Date(),
         },

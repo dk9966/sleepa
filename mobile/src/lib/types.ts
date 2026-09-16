@@ -12,6 +12,7 @@ export type SleepNightRow = {
   valid: boolean;
   totalSleepSeconds: number;
   bedtimeStart: string | null;
+  bedtimeEnd: string | null;
 };
 
 export type SleepSummary = {
@@ -23,14 +24,29 @@ export type SleepSummary = {
     score: number | null;
     totalSleepSeconds: number;
     bedtimeStart: string | null;
+    bedtimeEnd: string | null;
   } | null;
   recent: SleepNightRow[];
 };
 
-export type GroupRow = {
+export type GoalKind = "bedtime" | "duration" | "score";
+
+export type ChallengeVisibility = "private" | "public";
+
+export type Challenge = {
   id: string;
-  name: string;
-  kind: string;
+  title: string;
+  visibility: ChallengeVisibility;
+  goalLabel: string;
+  goalKinds: GoalKind[];
+  stakeCents: number;
+  poolCents: number;
+  joined: number;
+  joinedByMe: boolean;
+  nightCount: number;
+  startDay: string;
+  locksAt: string;
+  status: string;
   inviteCode: string | null;
 };
 
@@ -103,7 +119,7 @@ export type EventDetail = {
   };
   goalLabel: string;
   poolCents: number;
-  group: { id: string; name: string } | null;
+  group: { id: string; name: string; kind: string; inviteCode: string | null } | null;
   entries: {
     userId: string;
     name: string;
@@ -119,17 +135,4 @@ export type EventDetail = {
       noShow: boolean;
     }[];
   }[];
-};
-
-export type GroupDetail = {
-  group: {
-    id: string;
-    name: string;
-    kind: string;
-    inviteCode: string | null;
-    ownerId: string | null;
-  };
-  members: { userId: string; name: string }[];
-  livePots: { id: string; title: string; stakeCents: number; targetDay: string; status: string }[];
-  recentPots: { id: string; title: string; stakeCents: number; targetDay: string; status: string }[];
 };

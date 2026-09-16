@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { ouraConnections, sleepNights } from "../db/schema.js";
 import { decryptSecret, encryptSecret } from "../lib/crypto.js";
+import { resolveBedtimeEnd } from "../lib/bedtime.js";
 import { isValidNight } from "../scoring/index.js";
 import {
   getDailySleepById,
@@ -133,7 +134,7 @@ export async function upsertNights(
   periods: SleepPeriodDoc[]
 ): Promise<number> {
   const secondsByDay = new Map<string, number>();
-  const bedtimeByDay = new Map<string, { seconds: number; start: string }>();
+  const bedtimeByDay = new Map<string, { seconds: number; start: string; end: string | null }>();
   for (const period of periods) {
     if (period.type && !NIGHT_TYPES.has(period.type)) {
       continue;
@@ -143,7 +144,11 @@ export async function upsertNights(
     if (period.bedtime_start) {
       const current = bedtimeByDay.get(period.day);
       if (!current || seconds > current.seconds) {
-        bedtimeByDay.set(period.day, { seconds, start: period.bedtime_start });
+        bedtimeByDay.set(period.day, {
+          seconds,
+          start: period.bedtime_start,
+          end: period.bedtime_end ?? null,
+        });
       }
     }
   }
@@ -156,7 +161,9 @@ export async function upsertNights(
     const totalSleepSeconds = secondsByDay.get(day) ?? 0;
     const score = daily?.score ?? null;
     const valid = isValidNight(score, totalSleepSeconds);
-    const bedtimeStart = bedtimeByDay.get(day)?.start ?? null;
+    const window = bedtimeByDay.get(day);
+    const bedtimeStart = window?.start ?? null;
+    const bedtimeEnd = resolveBedtimeEnd(bedtimeStart, window?.end, totalSleepSeconds);
 
     await db
       .insert(sleepNights)
@@ -166,6 +173,7 @@ export async function upsertNights(
         score,
         totalSleepSeconds,
         bedtimeStart,
+        bedtimeEnd,
         valid,
         ouraDailySleepId: daily?.id ?? null,
         syncedAt: new Date(),
@@ -176,6 +184,7 @@ export async function upsertNights(
           score,
           totalSleepSeconds,
           bedtimeStart,
+          bedtimeEnd,
           valid,
           ouraDailySleepId: daily?.id ?? null,
           syncedAt: new Date(),

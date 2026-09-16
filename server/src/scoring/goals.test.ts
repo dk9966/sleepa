@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bedtimeByHour, describeGoals, evaluateNight, eventFinished } from "./goals.js";
+import { bedtimeByHour, describeGoals, evaluateNight, eventFinished, goalKinds } from "./goals.js";
 
 const goalsAll = {
   requireScore: true,
@@ -70,5 +70,15 @@ describe("eventFinished", () => {
 describe("describeGoals", () => {
   it("lists only enabled checkboxes", () => {
     expect(describeGoals(goalsAll)).toBe("in bed by 11:00 pm · 7h sleep · score 75+");
+  });
+});
+
+describe("goalKinds", () => {
+  it("names the enabled goals in the order they read", () => {
+    expect(goalKinds(goalsAll)).toEqual(["bedtime", "duration", "score"]);
+    expect(goalKinds({ ...goalsAll, requireDuration: false })).toEqual(["bedtime", "score"]);
+    expect(
+      goalKinds({ ...goalsAll, requireBedtime: false, requireDuration: false, requireScore: false })
+    ).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { formatBedtime, formatCents, formatHours, formatScore } from "@/lib/format";
+import { formatCents, formatClock, formatHours, formatScore } from "@/lib/format";
 
 type Night = {
   day: string;
@@ -167,7 +167,7 @@ export default function EventPage() {
               {entry.nights.map((night) => (
                 <tr key={night.day}>
                   <td>{night.day}</td>
-                  <td>{night.noShow ? "no-show" : formatBedtime(night.bedtimeStart)}</td>
+                  <td>{night.noShow ? "no-show" : formatClock(night.bedtimeStart)}</td>
                   <td>
                     {night.durationSeconds ? formatHours(night.durationSeconds) : "—"}
                   </td>

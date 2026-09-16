@@ -10,6 +10,7 @@ import {
   settleUp,
 } from "../services/groups.js";
 import { createEvent } from "../services/pots.js";
+import { eventInputBody } from "./eventInput.js";
 
 export const groupRoutes = new Hono();
 
@@ -50,20 +51,7 @@ groupRoutes.post("/:id/settle/zero", async (c) => {
 
 groupRoutes.post("/:id/pots", async (c) => {
   const user = await requireUser(c);
-  const body = z
-    .object({
-      title: z.string().optional(),
-      stakeCents: z.number().int(),
-      nightCount: z.number().int().optional(),
-      targetDay: z.string().optional(),
-      requireScore: z.boolean(),
-      minScore: z.number().int().optional(),
-      requireDuration: z.boolean(),
-      minSleepMinutes: z.number().int().optional(),
-      requireBedtime: z.boolean(),
-      bedtimeBeforeHour: z.number().int().optional(),
-    })
-    .parse(await c.req.json());
+  const body = eventInputBody.parse(await c.req.json());
 
   const pot = await createEvent({
     user,

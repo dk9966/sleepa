@@ -24,8 +24,8 @@ export function formatHours(seconds: number): string {
   return `${hours.toFixed(1)}h`;
 }
 
-/** Wall-clock bedtime from the ISO, not converted to the viewer's timezone. */
-export function formatBedtime(iso: string | null | undefined): string {
+/** Wall-clock time from the ISO, not converted to the viewer's timezone. */
+export function formatClock(iso: string | null | undefined): string {
   if (!iso) {
     return "—";
   }

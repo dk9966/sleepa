@@ -68,8 +68,8 @@ export default function RootLayout() {
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="(auth)" options={{ headerShown: false }} />
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="event/[id]" options={{ title: "Event" }} />
-            <Stack.Screen name="group/[id]" options={{ headerShown: false }} />
+            <Stack.Screen name="event/[id]" options={{ title: "Challenge" }} />
+            <Stack.Screen name="challenge/create" options={{ title: "Create a challenge" }} />
             <Stack.Screen name="legal" options={{ title: "Official Rules" }} />
             <Stack.Screen name="oura/callback" options={{ headerShown: false }} />
             <Stack.Screen name="wallet/transactions" options={{ title: "Transactions" }} />

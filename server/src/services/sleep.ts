@@ -9,6 +9,7 @@ import {
 } from "../scoring/index.js";
 import { connectionStatus } from "../oura/sync.js";
 import { appleHealthStatus } from "./appleHealth.js";
+import { resolveBedtimeEnd } from "../lib/bedtime.js";
 
 export async function validNights(userId: string): Promise<SleepNight[]> {
   return db
@@ -52,6 +53,7 @@ export async function sleepSummary(user: User) {
           edge: baseline !== null && last.score !== null ? last.score - baseline : null,
           totalSleepSeconds: last.totalSleepSeconds,
           bedtimeStart: last.bedtimeStart,
+          bedtimeEnd: resolveBedtimeEnd(last.bedtimeStart, last.bedtimeEnd, last.totalSleepSeconds),
         }
       : null,
     recent: (await latestNights(user.id)).map((night) => ({
@@ -60,6 +62,7 @@ export async function sleepSummary(user: User) {
       valid: night.valid,
       totalSleepSeconds: night.totalSleepSeconds,
       bedtimeStart: night.bedtimeStart,
+      bedtimeEnd: resolveBedtimeEnd(night.bedtimeStart, night.bedtimeEnd, night.totalSleepSeconds),
     })),
   };
 }

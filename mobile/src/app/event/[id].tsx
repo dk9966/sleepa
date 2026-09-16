@@ -118,6 +118,13 @@ export default function EventScreen() {
       </Text>
       {error ? <Text style={styles.event__error}>{error}</Text> : null}
 
+      {detail.group?.inviteCode ? (
+        <View style={styles.event__invite}>
+          <Text style={styles.event__inviteLabel}>Invite code</Text>
+          <Text style={styles.event__inviteCode}>{detail.group.inviteCode}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.event__actions}>
         {!inEvent && detail.pot.status === "live" ? (
           <Button
@@ -185,6 +192,29 @@ const styles = StyleSheet.create({
     color: colors.bad,
     fontFamily: fonts.sans,
     marginBottom: 12,
+  },
+  event__invite: {
+    alignItems: "center",
+    backgroundColor: colors.mark,
+    borderRadius: 16,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  event__inviteLabel: {
+    color: colors.muted,
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  event__inviteCode: {
+    color: colors.text,
+    fontFamily: fonts.sansSemi,
+    fontSize: 18,
+    letterSpacing: 2,
   },
   event__actions: {
     gap: 10,

@@ -14,8 +14,10 @@ export {
   describeGoals,
   evaluateNight,
   eventFinished,
+  goalKinds,
   goalsEnabled,
   type EventGoals,
+  type GoalKind,
 } from "./goals.js";
 export { minimizeTransfers } from "./settle.js";
 export {

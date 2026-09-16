@@ -42,11 +42,14 @@ export type SleepSummary = {
     edge: number | null;
     totalSleepSeconds: number;
     bedtimeStart: string | null;
+    bedtimeEnd: string | null;
   } | null;
   recent: {
     day: string;
     score: number | null;
     valid: boolean;
     totalSleepSeconds: number;
+    bedtimeStart: string | null;
+    bedtimeEnd: string | null;
   }[];
 };

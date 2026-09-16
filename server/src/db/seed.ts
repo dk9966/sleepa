@@ -25,7 +25,6 @@ import {
   walletTxns,
 } from "./schema.js";
 import { ensurePublicGroups } from "../services/groups.js";
-import { ensurePublicEvents } from "../services/pots.js";
 import { isValidNight } from "../scoring/validity.js";
 import { evaluateNight, splitFinishers } from "../scoring/index.js";
 
@@ -135,6 +134,7 @@ for (const person of PEOPLE) {
         score: night.score,
         totalSleepSeconds: night.seconds,
         bedtimeStart: night.bedtimeStart,
+        bedtimeEnd: DateTime.fromISO(night.bedtimeStart, { setZone: true }).plus({ seconds: night.seconds }).toISO(),
         valid: isValidNight(night.score, night.seconds),
       })
       .onConflictDoUpdate({
@@ -143,6 +143,7 @@ for (const person of PEOPLE) {
           score: night.score,
           totalSleepSeconds: night.seconds,
           bedtimeStart: night.bedtimeStart,
+          bedtimeEnd: DateTime.fromISO(night.bedtimeStart, { setZone: true }).plus({ seconds: night.seconds }).toISO(),
           valid: isValidNight(night.score, night.seconds),
         },
       });
@@ -313,8 +314,6 @@ for (const player of players) {
       : []),
   ]);
 }
-
-await ensurePublicEvents();
 
 console.log("Seeded demo users (password: sleepwell)");
 console.log("  ana@sleepa.test  ben@sleepa.test  cam@sleepa.test  dee@sleepa.test");

@@ -16,6 +16,8 @@ export type NightSample = {
   timezone: string;
 };
 
+export type GoalKind = "bedtime" | "duration" | "score";
+
 export type NightChecks = {
   scoreOk: boolean | null;
   durationOk: boolean | null;
@@ -69,6 +71,20 @@ export function evaluateNight(goals: EventGoals, night: NightSample): NightCheck
 
 export function eventFinished(nights: { passed: boolean }[]): boolean {
   return nights.length > 0 && nights.every((night) => night.passed);
+}
+
+export function goalKinds(goals: EventGoals): GoalKind[] {
+  const kinds: GoalKind[] = [];
+  if (goals.requireBedtime) {
+    kinds.push("bedtime");
+  }
+  if (goals.requireDuration) {
+    kinds.push("duration");
+  }
+  if (goals.requireScore) {
+    kinds.push("score");
+  }
+  return kinds;
 }
 
 export function describeGoals(goals: EventGoals): string {

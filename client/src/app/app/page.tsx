@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Stat } from "@/components/Stat";
 import { api, type SleepSummary } from "@/lib/api";
-import { formatBedtime, formatCents, formatHours, formatScore } from "@/lib/format";
+import { formatCents, formatClock, formatHours, formatScore } from "@/lib/format";
 
 type GroupRow = {
   id: string;
@@ -98,7 +98,11 @@ export default function HomePage() {
         />
         <Stat
           label="In bed"
-          value={formatBedtime(summary.lastNight?.bedtimeStart)}
+          value={formatClock(summary.lastNight?.bedtimeStart)}
+        />
+        <Stat
+          label="Woke up"
+          value={formatClock(summary.lastNight?.bedtimeEnd)}
         />
         <Stat
           label="Oura"

@@ -9,6 +9,7 @@ describe("appleHealthBody", () => {
           day: "2026-09-02",
           totalSleepSeconds: 25200,
           bedtimeStart: "2026-09-01T22:15:00-04:00",
+          bedtimeEnd: "2026-09-02T06:15:00-04:00",
         },
       ],
     });

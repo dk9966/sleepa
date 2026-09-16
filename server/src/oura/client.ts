@@ -24,6 +24,7 @@ export type SleepPeriodDoc = {
   type?: string | null;
   total_sleep_duration?: number | null;
   bedtime_start?: string | null;
+  bedtime_end?: string | null;
 };
 
 export function authorizeUrl(state: string): string {

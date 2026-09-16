@@ -8,6 +8,7 @@ export type AppleHealthNight = {
   day: string;
   totalSleepSeconds: number;
   bedtimeStart: string;
+  bedtimeEnd: string;
 };
 
 const ASLEEP = new Set([
@@ -123,6 +124,7 @@ export function nightsFromSleepSamples(samples: SleepSample[], timeZone: string)
       day,
       totalSleepSeconds,
       bedtimeStart: sessionBedtime(session, timeZone),
+      bedtimeEnd: isoInZone(wake, timeZone),
     };
     const existing = byDay.get(day);
     if (!existing || night.totalSleepSeconds > existing.totalSleepSeconds) {

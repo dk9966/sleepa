@@ -2,7 +2,6 @@ import * as WebBrowser from "expo-web-browser";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
 import { Field } from "@/components/Field";
 import { Screen } from "@/components/Screen";
@@ -15,7 +14,7 @@ import {
   type AppleHealthStatus,
 } from "@/lib/appleHealth";
 import { useAuth } from "@/lib/auth";
-import { healthPromptState, replayFirstRun, setHealthPromptState, type HealthPromptState } from "@/lib/healthPrompt";
+import { replayFirstRun, setHealthPromptState } from "@/lib/healthPrompt";
 import { colors, fonts } from "@/lib/theme";
 
 export default function ProfileScreen() {
@@ -26,7 +25,6 @@ export default function ProfileScreen() {
   const [saved, setSaved] = useState(false);
   const [oura, setOura] = useState<{ connected: boolean } | null>(null);
   const [health, setHealth] = useState<AppleHealthStatus | null>(null);
-  const [prompt, setPrompt] = useState<HealthPromptState>("unset");
   const [healthBusy, setHealthBusy] = useState(false);
 
   const zone = timezone || user?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -35,14 +33,12 @@ export default function ProfileScreen() {
     if (!user) {
       return;
     }
-    const [ouraStatus, healthStatus, promptState] = await Promise.all([
+    const [ouraStatus, healthStatus] = await Promise.all([
       api<{ connected: boolean }>("/oura/status"),
       appleHealthStatus().catch((): AppleHealthStatus => "unavailable"),
-      healthPromptState(user.id),
     ]);
     setOura(ouraStatus);
     setHealth(healthStatus);
-    setPrompt(promptState);
   }
 
   useFocusEffect(
@@ -108,48 +104,11 @@ export default function ProfileScreen() {
     router.replace("/(auth)/login");
   }
 
-  const appleSkipped = prompt === "deferred";
   const appleOn = health === "ready";
-  const appleNeedsAsk = health === "needsPermission";
+  const appleAvailable = health !== null && health !== "unavailable";
 
   return (
     <Screen>
-      <Text style={styles.profile__lede}>Timezone sets your 9pm lock and 2pm no-show cutoff.</Text>
-      <Text style={styles.profile__section}>Sleep sources</Text>
-      <View style={styles.profile__sources}>
-        {health === null || health === "unavailable" ? null : appleNeedsAsk || appleSkipped ? (
-          <Banner warn>
-            <Text style={styles.profile__banner}>
-              {appleSkipped
-                ? "You skipped Apple Health. Turn it on here when you want nights to count."
-                : "Allow Apple Health so Sleepa can read your sleep. iOS will ask which sleep data to share."}
-            </Text>
-            <Button label="Connect Apple Health sleep" loading={healthBusy} onPress={connectHealth} />
-          </Banner>
-        ) : appleOn ? (
-          <Banner>
-            <Text style={styles.profile__banner}>
-              Apple Health sleep is on. Sync pulls the last two weeks. If nights stay empty, open
-              Health and turn Sleep on for Sleepa.
-            </Text>
-            <Button label="Sync sleep" loading={healthBusy} onPress={connectHealth} variant="ghost" />
-            <Button label="Open Health" onPress={() => void openAppleHealth()} variant="ghost" />
-          </Banner>
-        ) : null}
-
-        {oura === null ? null : !oura.connected ? (
-          <Banner warn>
-            <Text style={styles.profile__banner}>Oura is off. Score goals need the ring.</Text>
-            <Button label="Connect Oura" onPress={connectOura} />
-          </Banner>
-        ) : (
-          <Banner>
-            <Text style={styles.profile__banner}>Oura is connected.</Text>
-            <Button label="Reconnect" onPress={connectOura} variant="ghost" />
-          </Banner>
-        )}
-      </View>
-
       <View style={styles.profile__form}>
         <Field autoCapitalize="words" label="Name" onChangeText={setName} value={name} />
         <Field autoCapitalize="none" label="Timezone" onChangeText={setTimezone} value={timezone} />
@@ -158,45 +117,37 @@ export default function ProfileScreen() {
         <Button label="Save" onPress={save} />
       </View>
 
-      <Button label="Official Rules" onPress={() => router.push("/legal")} variant="ghost" />
-      <Button
-        label="Replay first-run prompts"
-        onPress={() => void replay()}
-        variant="ghost"
-      />
-      <Text style={styles.profile__hint}>
-        Shows the 18+ screen and the Apple Health popup again. Your account stays. To see Apple’s
-        own permission sheet a second time, delete Sleepa from the phone and log back in.
-      </Text>
-      <Button label="Log out" onPress={logout} variant="danger" />
+      <View style={styles.profile__actions}>
+        {appleAvailable ? (
+          <Button
+            label={appleOn ? "Sync Apple Health" : "Connect Apple Health"}
+            loading={healthBusy}
+            onPress={connectHealth}
+          />
+        ) : null}
+        {appleOn ? (
+          <Button label="Open Health" onPress={() => void openAppleHealth()} variant="ghost" />
+        ) : null}
+        {oura === null ? null : (
+          <Button
+            label={oura.connected ? "Reconnect Oura" : "Connect Oura"}
+            onPress={connectOura}
+            variant={oura.connected ? "ghost" : "solid"}
+          />
+        )}
+        <Button label="Official Rules" onPress={() => router.push("/legal")} variant="ghost" />
+        <Button label="Replay first-run prompts" onPress={() => void replay()} variant="ghost" />
+        <Button label="Log out" onPress={logout} variant="danger" />
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  profile__lede: {
-    color: colors.muted,
-    fontFamily: fonts.sans,
-    fontSize: 16,
-    marginBottom: 16,
-  },
-  profile__section: {
-    color: colors.text,
-    fontFamily: fonts.serif,
-    fontSize: 22,
-    marginBottom: 10,
-  },
-  profile__sources: {
-    gap: 10,
-  },
-  profile__banner: {
-    color: colors.text,
-    fontFamily: fonts.sans,
-    fontSize: 15,
-  },
   profile__form: {
     gap: 12,
-    marginVertical: 20,
+    marginBottom: 24,
+    marginTop: 16,
   },
   profile__error: {
     color: colors.bad,
@@ -206,12 +157,7 @@ const styles = StyleSheet.create({
     color: colors.good,
     fontFamily: fonts.sans,
   },
-  profile__hint: {
-    color: colors.muted,
-    fontFamily: fonts.sans,
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 16,
-    marginTop: 8,
+  profile__actions: {
+    gap: 10,
   },
 });

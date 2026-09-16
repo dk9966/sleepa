@@ -144,26 +144,39 @@ export async function joinPublicEvent(user: User, eventId: string): Promise<Pot>
   return pot;
 }
 
+/** How many people are in each of these events. */
+export async function entryCounts(potIds: string[]): Promise<Map<string, number>> {
+  if (!potIds.length) {
+    return new Map();
+  }
+  const rows = await db
+    .select({ potId: potEntries.potId })
+    .from(potEntries)
+    .where(inArray(potEntries.potId, potIds));
+
+  const counts = new Map(potIds.map((id) => [id, 0]));
+  for (const row of rows) {
+    counts.set(row.potId, (counts.get(row.potId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export async function listPublicEvents() {
   const room = await publicGroup();
   const live = await db.select().from(pots).where(eq(pots.status, "live"));
   const events = live.filter((pot) => pot.groupId === room.id && pot.createdBy);
-
-  const counts = await Promise.all(
-    events.map(async (event) => {
-      const rows = await db.select().from(potEntries).where(eq(potEntries.potId, event.id));
-      return { id: event.id, joined: rows.length, poolCents: rows.length * event.stakeCents };
-    })
-  );
-  const byId = new Map(counts.map((row) => [row.id, row]));
+  const counts = await entryCounts(events.map((event) => event.id));
 
   return {
-    events: events.map((event) => ({
-      ...event,
-      goals: describeGoals(goalsOf(event)),
-      joined: byId.get(event.id)?.joined ?? 0,
-      poolCents: byId.get(event.id)?.poolCents ?? 0,
-    })),
+    events: events.map((event) => {
+      const joined = counts.get(event.id) ?? 0;
+      return {
+        ...event,
+        goals: describeGoals(goalsOf(event)),
+        joined,
+        poolCents: joined * event.stakeCents,
+      };
+    }),
   };
 }
 
