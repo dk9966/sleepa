@@ -12,7 +12,7 @@ import { publicRoutes } from "./routes/public.js";
 import { sleepRoutes } from "./routes/sleep.js";
 import { walletRoutes } from "./routes/wallet.js";
 import { ensurePublicGroups } from "./services/groups.js";
-import { ensurePublicEvents, tickPots } from "./services/pots.js";
+import { dropUncreatedPublicEvents, tickPots } from "./services/pots.js";
 import { ensureWebhookSubscriptions } from "./oura/webhooks.js";
 
 const app = new Hono();
@@ -66,7 +66,7 @@ app.onError((error, c) => {
 });
 
 await ensurePublicGroups();
-await ensurePublicEvents();
+await dropUncreatedPublicEvents();
 ensureWebhookSubscriptions().catch((error) => {
   console.warn("Oura webhook subscribe skipped:", error);
 });

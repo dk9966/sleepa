@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
   groupMembers,
@@ -147,7 +147,7 @@ export async function joinPublicEvent(user: User, eventId: string): Promise<Pot>
 export async function listPublicEvents() {
   const room = await publicGroup();
   const live = await db.select().from(pots).where(eq(pots.status, "live"));
-  const events = live.filter((pot) => pot.groupId === room.id);
+  const events = live.filter((pot) => pot.groupId === room.id && pot.createdBy);
 
   const counts = await Promise.all(
     events.map(async (event) => {
@@ -167,75 +167,22 @@ export async function listPublicEvents() {
   };
 }
 
-export async function ensurePublicEvents(): Promise<void> {
+export async function dropUncreatedPublicEvents(): Promise<void> {
   const group = await publicGroup();
-  const targetDay = joinableOuraDay("America/New_York");
-  const templates: EventInput[] = [
-    {
-      title: "Score 75+",
-      stakeCents: 500,
-      nightCount: 1,
-      requireScore: true,
-      minScore: 75,
-      requireDuration: false,
-      requireBedtime: false,
-    },
-    {
-      title: "Seven hours",
-      stakeCents: 500,
-      nightCount: 1,
-      requireScore: false,
-      requireDuration: true,
-      minSleepMinutes: 420,
-      requireBedtime: false,
-    },
-    {
-      title: "In bed by 11 · 7h · 75",
-      stakeCents: 1000,
-      nightCount: 7,
-      requireScore: true,
-      minScore: 75,
-      requireDuration: true,
-      minSleepMinutes: 420,
-      requireBedtime: true,
-      bedtimeBeforeHour: 23,
-    },
-  ];
+  const live = await db
+    .select()
+    .from(pots)
+    .where(and(eq(pots.groupId, group.id), eq(pots.status, "live"), isNull(pots.createdBy)));
 
-  for (const template of templates) {
-    const parsed = parseGoals(template);
-    const [existing] = await db
-      .select()
-      .from(pots)
-      .where(
-        and(
-          eq(pots.groupId, group.id),
-          eq(pots.targetDay, targetDay),
-          eq(pots.title, parsed.title),
-          eq(pots.status, "live")
-        )
-      )
+  for (const pot of live) {
+    const [entry] = await db
+      .select({ id: potEntries.id })
+      .from(potEntries)
+      .where(eq(potEntries.potId, pot.id))
       .limit(1);
-    if (existing) {
-      continue;
+    if (!entry) {
+      await db.delete(pots).where(eq(pots.id, pot.id));
     }
-    const days = Array.from({ length: parsed.nightCount }, (_, i) => addDays(targetDay, i));
-    await db.insert(pots).values({
-      groupId: group.id,
-      kind: parsed.nightCount === 1 ? "night" : "week",
-      title: parsed.title,
-      stakeCents: template.stakeCents,
-      targetDay,
-      weekEndDay: days[days.length - 1],
-      nightCount: parsed.nightCount,
-      requireScore: parsed.requireScore,
-      minScore: parsed.minScore,
-      requireDuration: parsed.requireDuration,
-      minSleepMinutes: parsed.minSleepMinutes,
-      requireBedtime: parsed.requireBedtime,
-      bedtimeBeforeHour: parsed.bedtimeBeforeHour,
-      status: "live",
-    });
   }
 }
 
@@ -464,7 +411,6 @@ export async function resolveLivePotsForUser(userId: string): Promise<void> {
 }
 
 export async function tickPots(): Promise<void> {
-  await ensurePublicEvents();
   const live = await db.select().from(pots).where(eq(pots.status, "live"));
   for (const pot of live) {
     await tryResolvePot(pot.id);
