@@ -10,6 +10,7 @@ mobile/ios
 mobile/android
 mobile/dist
 mobile/.env
+mobile/.screenmap/out
 stripe/*.cer
 stripe/*.certSigningRequest
 

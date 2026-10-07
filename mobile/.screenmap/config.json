@@ -1,0 +1,10 @@
+{
+  "scheme": "sleepa",
+  "appName": "Sleepa",
+  "effort": "thorough",
+  "platforms": ["ios"],
+  "ios": { "device": "iPhone 16", "bundleId": "app.edge.sleep" },
+  "params": { "event/[id].id": "RUN_pnpm_screenmap:prep" },
+  "waits": { "transition": 3000, "network": 7000, "boot": 20000, "relaunch": 6000 },
+  "agent": { "enabled": true, "provider": "claude", "scan": "all" }
+}
