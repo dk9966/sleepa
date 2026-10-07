@@ -10,7 +10,9 @@
     "ios:phone": "expo run:ios --device",
     "ios:install": "bash ./scripts/install-iphone.sh",
     "android": "expo run:android",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "ios:screenmap": "EXPO_PUBLIC_APPLE_CAPABILITIES=0 expo run:ios --device \"iPhone 16\"",
+    "screenmap:prep": "node ./scripts/screenmap-prep.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/fraunces": "^0.4.1",
